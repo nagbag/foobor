@@ -1,0 +1,286 @@
+#include "database.h"
+
+#include <QSqlQuery>
+#include <QSqlError>
+#include <QDebug>
+#include <QVariant>
+
+Database::Database() {}
+Database::~Database() { close(); }
+
+bool Database::open(const QString &path)
+{
+    m_db = QSqlDatabase::addDatabase("QSQLITE");
+    m_db.setDatabaseName(path);
+
+    if (!m_db.open()) {
+        qWarning() << "Failed to open database:" << m_db.lastError().text();
+        return false;
+    }
+
+    // Enable WAL mode for better performance
+    QSqlQuery q(m_db);
+    q.exec("PRAGMA journal_mode=WAL");
+    q.exec("PRAGMA foreign_keys=ON");
+
+    createTables();
+    return true;
+}
+
+void Database::close()
+{
+    if (m_db.isOpen())
+        m_db.close();
+}
+
+void Database::createTables()
+{
+    QSqlQuery q(m_db);
+
+    q.exec(R"(
+        CREATE TABLE IF NOT EXISTS artists (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            name      TEXT NOT NULL,
+            sort_name TEXT NOT NULL,
+            art_path  TEXT
+        )
+    )");
+
+    q.exec(R"(
+        CREATE TABLE IF NOT EXISTS albums (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            artist_id INTEGER REFERENCES artists(id),
+            title     TEXT NOT NULL,
+            year      INTEGER,
+            genre     TEXT,
+            art_path  TEXT
+        )
+    )");
+
+    q.exec(R"(
+        CREATE TABLE IF NOT EXISTS tracks (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            album_id     INTEGER REFERENCES albums(id),
+            artist_id    INTEGER REFERENCES artists(id),
+            title        TEXT NOT NULL,
+            track_number INTEGER,
+            disc_number  INTEGER DEFAULT 1,
+            duration_ms  INTEGER,
+            file_path    TEXT NOT NULL UNIQUE,
+            file_mtime   INTEGER,
+            play_count   INTEGER DEFAULT 0,
+            last_played  INTEGER,
+            date_added   INTEGER DEFAULT (strftime('%s','now'))
+        )
+    )");
+
+    q.exec(R"(
+        CREATE TABLE IF NOT EXISTS playlists (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            name       TEXT NOT NULL,
+            created_at INTEGER DEFAULT (strftime('%s','now'))
+        )
+    )");
+
+    q.exec(R"(
+        CREATE TABLE IF NOT EXISTS playlist_tracks (
+            playlist_id INTEGER REFERENCES playlists(id) ON DELETE CASCADE,
+            track_id    INTEGER REFERENCES tracks(id)    ON DELETE CASCADE,
+            position    INTEGER NOT NULL,
+            PRIMARY KEY (playlist_id, track_id)
+        )
+    )");
+
+    // Indexes for common queries
+    q.exec("CREATE INDEX IF NOT EXISTS idx_tracks_album  ON tracks(album_id)");
+    q.exec("CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist_id)");
+    q.exec("CREATE INDEX IF NOT EXISTS idx_albums_artist ON albums(artist_id)");
+}
+
+int Database::upsertArtist(const QString &name)
+{
+    // Return existing artist id if found
+    QSqlQuery find(m_db);
+    find.prepare("SELECT id FROM artists WHERE name = ?");
+    find.addBindValue(name);
+    find.exec();
+    if (find.next())
+        return find.value(0).toInt();
+
+    // Insert new artist
+    // sort_name: move leading "The " to end e.g. "The Beatles" -> "Beatles, The"
+    QString sortName = name;
+    if (sortName.startsWith("The ", Qt::CaseInsensitive))
+        sortName = sortName.mid(4) + ", The";
+
+    QSqlQuery ins(m_db);
+    ins.prepare("INSERT INTO artists (name, sort_name) VALUES (?, ?)");
+    ins.addBindValue(name);
+    ins.addBindValue(sortName);
+    ins.exec();
+    return ins.lastInsertId().toInt();
+}
+
+int Database::upsertAlbum(int artistId, const QString &title, int year,
+                           const QString &genre, const QString &artPath)
+{
+    QSqlQuery find(m_db);
+    find.prepare("SELECT id FROM albums WHERE artist_id = ? AND title = ?");
+    find.addBindValue(artistId);
+    find.addBindValue(title);
+    find.exec();
+    if (find.next())
+        return find.value(0).toInt();
+
+    QSqlQuery ins(m_db);
+    ins.prepare("INSERT INTO albums (artist_id, title, year, genre, art_path) "
+                "VALUES (?, ?, ?, ?, ?)");
+    ins.addBindValue(artistId);
+    ins.addBindValue(title);
+    ins.addBindValue(year);
+    ins.addBindValue(genre);
+    ins.addBindValue(artPath);
+    ins.exec();
+    return ins.lastInsertId().toInt();
+}
+
+void Database::upsertTrack(const Track &t)
+{
+    QSqlQuery q(m_db);
+    q.prepare(R"(
+        INSERT INTO tracks
+            (album_id, artist_id, title, track_number, disc_number,
+             duration_ms, file_path, file_mtime)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(file_path) DO UPDATE SET
+            album_id     = excluded.album_id,
+            artist_id    = excluded.artist_id,
+            title        = excluded.title,
+            track_number = excluded.track_number,
+            disc_number  = excluded.disc_number,
+            duration_ms  = excluded.duration_ms,
+            file_mtime   = excluded.file_mtime
+    )");
+    q.addBindValue(t.albumId);
+    q.addBindValue(t.artistId);
+    q.addBindValue(t.title);
+    q.addBindValue(t.trackNumber);
+    q.addBindValue(t.discNumber);
+    q.addBindValue(t.durationMs);
+    q.addBindValue(t.filePath);
+    q.addBindValue(t.fileMtime);
+    q.exec();
+
+    if (q.lastError().isValid())
+        qWarning() << "upsertTrack error:" << q.lastError().text();
+}
+
+bool Database::trackNeedsUpdate(const QString &filePath, qint64 mtime)
+{
+    QSqlQuery q(m_db);
+    q.prepare("SELECT file_mtime FROM tracks WHERE file_path = ?");
+    q.addBindValue(filePath);
+    q.exec();
+    if (!q.next())
+        return true; // Not in DB yet
+    return q.value(0).toLongLong() != mtime;
+}
+
+QList<Artist> Database::allArtists()
+{
+    QList<Artist> list;
+    QSqlQuery q("SELECT id, name, sort_name FROM artists ORDER BY sort_name", m_db);
+    while (q.next()) {
+        Artist a;
+        a.id       = q.value(0).toInt();
+        a.name     = q.value(1).toString();
+        a.sortName = q.value(2).toString();
+        list.append(a);
+    }
+    return list;
+}
+
+QList<Album> Database::albumsByArtist(int artistId)
+{
+    QList<Album> list;
+    QSqlQuery q(m_db);
+    q.prepare("SELECT id, title, year, genre, art_path FROM albums "
+              "WHERE artist_id = ? ORDER BY year, title");
+    q.addBindValue(artistId);
+    q.exec();
+    while (q.next()) {
+        Album a;
+        a.id       = q.value(0).toInt();
+        a.artistId = artistId;
+        a.title    = q.value(1).toString();
+        a.year     = q.value(2).toInt();
+        a.genre    = q.value(3).toString();
+        a.artPath  = q.value(4).toString();
+        list.append(a);
+    }
+    return list;
+}
+
+QList<Track> Database::tracksByAlbum(int albumId)
+{
+    QList<Track> list;
+    QSqlQuery q(m_db);
+    q.prepare("SELECT id, artist_id, title, track_number, disc_number, "
+              "duration_ms, file_path, play_count FROM tracks "
+              "WHERE album_id = ? ORDER BY disc_number, track_number");
+    q.addBindValue(albumId);
+    q.exec();
+    while (q.next()) {
+        Track t;
+        t.id          = q.value(0).toInt();
+        t.albumId     = albumId;
+        t.artistId    = q.value(1).toInt();
+        t.title       = q.value(2).toString();
+        t.trackNumber = q.value(3).toInt();
+        t.discNumber  = q.value(4).toInt();
+        t.durationMs  = q.value(5).toInt();
+        t.filePath    = q.value(6).toString();
+        t.playCount   = q.value(7).toInt();
+        list.append(t);
+    }
+    return list;
+}
+
+QList<Track> Database::allTracks()
+{
+    QList<Track> list;
+    QSqlQuery q("SELECT id, album_id, artist_id, title, track_number, "
+                "disc_number, duration_ms, file_path, play_count "
+                "FROM tracks ORDER BY title", m_db);
+    while (q.next()) {
+        Track t;
+        t.id          = q.value(0).toInt();
+        t.albumId     = q.value(1).toInt();
+        t.artistId    = q.value(2).toInt();
+        t.title       = q.value(3).toString();
+        t.trackNumber = q.value(4).toInt();
+        t.discNumber  = q.value(5).toInt();
+        t.durationMs  = q.value(6).toInt();
+        t.filePath    = q.value(7).toString();
+        t.playCount   = q.value(8).toInt();
+        list.append(t);
+    }
+    return list;
+}
+Album Database::albumById(int albumId)
+{
+    Album a;
+    QSqlQuery q(m_db);
+    q.prepare("SELECT id, artist_id, title, year, genre, art_path FROM albums WHERE id = ?");
+    q.addBindValue(albumId);
+    q.exec();
+    if (q.next()) {
+        a.id       = q.value(0).toInt();
+        a.artistId = q.value(1).toInt();
+        a.title    = q.value(2).toString();
+        a.year     = q.value(3).toInt();
+        a.genre    = q.value(4).toString();
+        a.artPath  = q.value(5).toString();
+    }
+    return a;
+}

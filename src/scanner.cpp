@@ -1,0 +1,222 @@
+#include "scanner.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QDateTime>
+#include <QDebug>
+#include <QStandardPaths>
+#include <QCryptographicHash>
+#include <QFile>
+
+// TagLib headers
+#include <taglib/fileref.h>
+#include <taglib/tag.h>
+#include <taglib/audioproperties.h>
+#include <taglib/tstring.h>
+#include <taglib/tpropertymap.h>
+
+// Format-specific headers for album art extraction
+#include <taglib/mpegfile.h>
+#include <taglib/id3v2tag.h>
+#include <taglib/attachedpictureframe.h>
+#include <taglib/flacfile.h>
+#include <taglib/mp4file.h>
+#include <taglib/mp4coverart.h>
+
+const QStringList Scanner::s_audioExtensions = {
+    "mp3", "flac", "ogg", "opus", "m4a", "aac", "wav", "wv", "ape", "mpc"
+};
+
+Scanner::Scanner(Database *db, QObject *parent)
+    : QObject(parent), m_db(db)
+{}
+
+void Scanner::scan(const QStringList &directories)
+{
+    QStringList audioFiles;
+    for (const QString &dir : directories)
+        scanDirectory(dir, audioFiles);
+
+    emit scanStarted(audioFiles.size());
+
+    int added = 0, updated = 0;
+    for (const QString &path : audioFiles) {
+        processFile(path, added, updated);
+        emit fileScanned(path);
+    }
+
+    emit scanFinished(added, updated);
+}
+
+void Scanner::scanDirectory(const QString &path, QStringList &audioFiles)
+{
+    QDir dir(path);
+    if (!dir.exists()) {
+        emit errorOccurred("Directory does not exist: " + path);
+        return;
+    }
+
+    const auto subdirs = dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &sub : subdirs)
+        scanDirectory(dir.filePath(sub), audioFiles);
+
+    for (const QString &ext : s_audioExtensions) {
+        const auto files = dir.entryList({"*." + ext}, QDir::Files);
+        for (const QString &file : files)
+            audioFiles.append(dir.filePath(file));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Extract album art bytes from the file, return empty QByteArray if none found
+// ---------------------------------------------------------------------------
+static QByteArray extractArtData(const QString &filePath)
+{
+    const std::string path = filePath.toUtf8().constData();
+    const QString ext = QFileInfo(filePath).suffix().toLower();
+
+    if (ext == "mp3") {
+        TagLib::MPEG::File f(path.c_str());
+        if (f.ID3v2Tag()) {
+            auto frames = f.ID3v2Tag()->frameListMap()["APIC"];
+            if (!frames.isEmpty()) {
+                auto *pic = dynamic_cast<TagLib::ID3v2::AttachedPictureFrame*>(frames.front());
+                if (pic) {
+                    auto data = pic->picture();
+                    return QByteArray(data.data(), static_cast<int>(data.size()));
+                }
+            }
+        }
+    } else if (ext == "flac") {
+        TagLib::FLAC::File f(path.c_str());
+        const auto &pics = f.pictureList();
+        if (!pics.isEmpty()) {
+            auto data = pics.front()->data();
+            return QByteArray(data.data(), static_cast<int>(data.size()));
+        }
+    } else if (ext == "m4a" || ext == "aac") {
+        TagLib::MP4::File f(path.c_str());
+        if (f.tag()) {
+            auto &items = f.tag()->itemMap();
+            if (items.contains("covr")) {
+                auto covers = items["covr"].toCoverArtList();
+                if (!covers.isEmpty()) {
+                    auto data = covers.front().data();
+                    return QByteArray(data.data(), static_cast<int>(data.size()));
+                }
+            }
+        }
+    }
+    // OGG/Opus: embedded art is less common, skip for now
+    return {};
+}
+
+// ---------------------------------------------------------------------------
+// Save art bytes to cache, return the saved file path (or empty if failed)
+// ---------------------------------------------------------------------------
+static QString saveArtToCache(const QByteArray &data, const QString &albumArtist,
+                              const QString &albumTitle)
+{
+    if (data.isEmpty()) return {};
+
+    QString cacheDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                       + "/artcache";
+    QDir().mkpath(cacheDir);
+
+    // Use a hash of artist+album as filename so we don't re-save duplicates
+    QString key = albumArtist + "|" + albumTitle;
+    QString hash = QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Md5).toHex();
+    QString path = cacheDir + "/" + hash + ".jpg";
+
+    if (!QFile::exists(path)) {
+        QFile f(path);
+        if (f.open(QIODevice::WriteOnly))
+            f.write(data);
+    }
+
+    return path;
+}
+
+// ---------------------------------------------------------------------------
+void Scanner::processFile(const QString &filePath, int &added, int &updated)
+{
+    QFileInfo info(filePath);
+    qint64 mtime = info.lastModified().toSecsSinceEpoch();
+
+    bool needsUpdate = m_db->trackNeedsUpdate(filePath, mtime);
+    if (!needsUpdate)
+        return;
+
+    TagLib::FileRef ref(filePath.toUtf8().constData());
+    if (ref.isNull() || !ref.tag()) {
+        qWarning() << "TagLib could not read:" << filePath;
+        return;
+    }
+
+    auto toQ = [](const TagLib::String &s) {
+        return QString::fromStdString(s.to8Bit(true));
+    };
+
+    // Use the property map to get ALBUMARTIST (falls back to ARTIST if absent)
+    TagLib::PropertyMap props = ref.file()->properties();
+
+    auto getProp = [&](const char *key) -> QString {
+        auto it = props.find(key);
+        if (it != props.end() && !it->second.isEmpty())
+            return toQ(it->second.front());
+        return {};
+    };
+
+    QString albumArtist = getProp("ALBUMARTIST");
+    if (albumArtist.isEmpty())
+        albumArtist = getProp("ALBUM ARTIST"); // alternate tag name
+    if (albumArtist.isEmpty())
+        albumArtist = toQ(ref.tag()->artist());
+    if (albumArtist.isEmpty())
+        albumArtist = "Unknown Artist";
+
+    QString trackArtist = toQ(ref.tag()->artist());
+    if (trackArtist.isEmpty())
+        trackArtist = albumArtist;
+
+    QString albumTitle = toQ(ref.tag()->album());
+    QString trackTitle = toQ(ref.tag()->title());
+
+    if (albumTitle.isEmpty()) albumTitle = "Unknown Album";
+    if (trackTitle.isEmpty()) trackTitle = info.baseName();
+
+    int year        = static_cast<int>(ref.tag()->year());
+    int trackNumber = static_cast<int>(ref.tag()->track());
+    QString genre   = toQ(ref.tag()->genre());
+
+    int discNumber = 1;
+    QString discStr = getProp("DISCNUMBER");
+    if (!discStr.isEmpty())
+        discNumber = discStr.split('/').first().toInt();
+
+    int durationMs = 0;
+    if (ref.audioProperties())
+        durationMs = ref.audioProperties()->lengthInMilliseconds();
+
+    // Extract and cache album art
+    QByteArray artData = extractArtData(filePath);
+    QString artPath    = saveArtToCache(artData, albumArtist, albumTitle);
+
+    int artistId = m_db->upsertArtist(albumArtist);
+    int albumId  = m_db->upsertAlbum(artistId, albumTitle, year, genre, artPath);
+
+    Track t;
+    t.albumId     = albumId;
+    t.artistId    = artistId;
+    t.title       = trackTitle;
+    t.trackNumber = trackNumber;
+    t.discNumber  = discNumber;
+    t.durationMs  = durationMs;
+    t.filePath    = filePath;
+    t.fileMtime   = mtime;
+
+    bool isNew = m_db->trackNeedsUpdate(filePath, mtime);
+    m_db->upsertTrack(t);
+
+    if (isNew) ++added; else ++updated;
+}
