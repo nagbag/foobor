@@ -11,6 +11,7 @@ class BalatroBgWidget : public QOpenGLWidget
 public:
     explicit BalatroBgWidget(QWidget *parent = nullptr);
     void setColors(const QColor &c1, const QColor &c2, const QColor &c3);
+    void setPlaying(bool playing);
 
 signals:
     void resized();
@@ -25,5 +26,9 @@ private:
     QTimer               m_timer;
     QElapsedTimer        m_elapsed;
     QColor               m_c1, m_c2, m_c3;
+    bool  m_playing = false;
+    float m_blend   = 0.0f;  // 0 = paused, 1 = playing
+    float m_shaderTime  = 0.0f;
+    qint64 m_lastElapsed = 0;
 };
 

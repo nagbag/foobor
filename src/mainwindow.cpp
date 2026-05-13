@@ -63,9 +63,15 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(m_scanner, &Scanner::scanFinished,  this, &MainWindow::onScanFinished);
     connect(m_scanner, &Scanner::fileScanned,   this, &MainWindow::onFileScanned);
-    connect(m_player,  &QMediaPlayer::mediaStatusChanged, this, &MainWindow::onMediaStatusChanged);
-    connect(m_player,  &QMediaPlayer::durationChanged,    this, &MainWindow::onDurationChanged);
-    connect(m_player,  &QMediaPlayer::positionChanged,    this, &MainWindow::onPositionChanged);
+    connect(m_player,  &QMediaPlayer::mediaStatusChanged,  this, &MainWindow::onMediaStatusChanged);
+    connect(m_player,  &QMediaPlayer::durationChanged,     this, &MainWindow::onDurationChanged);
+    connect(m_player,  &QMediaPlayer::positionChanged,     this, &MainWindow::onPositionChanged);
+
+    // Drive the shader state purely from the player, not the button
+    connect(m_player,  &QMediaPlayer::playbackStateChanged, this,
+            [this](QMediaPlayer::PlaybackState state){
+                m_bgWidget->setPlaying(state == QMediaPlayer::PlayingState);
+            });
 
     setupUi();
     loadArtists();
@@ -83,7 +89,6 @@ MainWindow::~MainWindow()
 void MainWindow::setupUi()
 {
     setWindowTitle("Music Player");
-    showMaximized();
 
     m_bgWidget = new BalatroBgWidget(this);
     setCentralWidget(m_bgWidget);
@@ -109,10 +114,10 @@ void MainWindow::setupUi()
     rootLayout->addLayout(toolbar);
 
     // ── Transport bar ────────────────────────────────────────────────────────
-    m_transportFrame = new QFrame(this);   // was: auto *transportFrame = …
+    m_transportFrame = new QFrame(this);
     m_transportFrame->setFrameShape(QFrame::StyledPanel);
     m_transportFrame->setFixedHeight(54);
-    auto *transport = new QHBoxLayout(m_transportFrame);   // adjust layout parent
+    auto *transport = new QHBoxLayout(m_transportFrame);
     transport->setContentsMargins(8, 4, 8, 4);
     transport->setSpacing(10);
 
@@ -191,17 +196,6 @@ void MainWindow::setupUi()
     auto *bottomSplit = new QSplitter(Qt::Horizontal, this);
     bottomSplit->setChildrenCollapsible(false);
 
-    /* m_lyricView = new QLabel(this);
-    m_lyricView->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-    m_lyricView->setWordWrap(true);
-    m_lyricView->setText("Lyrics will appear here.");
-    m_lyricView->setStyleSheet("padding:8px;");
-    auto *lyricScroll = new QScrollArea(this);
-    lyricScroll->setWidget(m_lyricView);
-    lyricScroll->setWidgetResizable(true);
-    m_lyricPanel = makePanel("Lyrics", lyricScroll, this);
-    bottomSplit->addWidget(m_lyricPanel);*/
-
     m_paletteView = new QWidget;
     m_paletteView->setLayout(new QHBoxLayout);
     m_paletteView->layout()->setContentsMargins(4, 4, 4, 4);
@@ -222,17 +216,18 @@ void MainWindow::setupUi()
     rootLayout->addWidget(mainSplit, 1);
 
     // ── Connections ──────────────────────────────────────────────────────────
-    connect(m_scanButton,     &QPushButton::clicked,          this, &MainWindow::onScanClicked);
-    connect(m_refreshButton,  &QPushButton::clicked,          this, &MainWindow::onRefreshClicked);
+    connect(m_scanButton,     &QPushButton::clicked,           this, &MainWindow::onScanClicked);
+    connect(m_refreshButton,  &QPushButton::clicked,           this, &MainWindow::onRefreshClicked);
     connect(m_artistList,     &QListWidget::currentRowChanged, this, &MainWindow::onArtistSelected);
-    connect(m_playPauseButton,&QPushButton::clicked,          this, &MainWindow::onPlayPauseClicked);
-    connect(m_seekBar,        &QSlider::sliderPressed,        this, [this]{ m_seekBarBeingDragged = true; });
-    connect(m_seekBar,        &QSlider::sliderReleased,       this, [this]{
+    connect(m_playPauseButton,&QPushButton::clicked,           this, &MainWindow::onPlayPauseClicked);
+    connect(m_seekBar,        &QSlider::sliderPressed,         this, [this]{ m_seekBarBeingDragged = true; });
+    connect(m_seekBar,        &QSlider::sliderReleased,        this, [this]{
         m_seekBarBeingDragged = false;
         m_player->setPosition(m_seekBar->value());
     });
-    connect(m_volumeSlider,   &QSlider::valueChanged,         this, &MainWindow::onVolumeChanged);
-    connect(m_playlistView,   &QListWidget::itemDoubleClicked, this, &MainWindow::onTrackDoubleClicked);
+    connect(m_volumeSlider,   &QSlider::valueChanged,          this, &MainWindow::onVolumeChanged);
+    connect(m_playlistView,   &QListWidget::itemDoubleClicked,  this, &MainWindow::onTrackDoubleClicked);
+
     // Load theme file (fallback to default if missing)
     QString themePath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/theme.json";
     if (QFile::exists(themePath)) {
@@ -247,7 +242,9 @@ void MainWindow::setupUi()
         m_themeMap["seekbar"]    = "Vibrant";
         m_themeMap["buttons"]    = "LightVibrant";
     }
-    // NO extra loadTheme(themePath); here
+
+    // showMaximized at the end so the window knows its content size
+    showMaximized();
 }
 
 // ---------------------------------------------------------------------------
@@ -329,7 +326,8 @@ void MainWindow::onArtistSelected(int listRow)
             QString dur = QString("  %1. %2  [%3]")
                               .arg(t.trackNumber).arg(t.title).arg(formatMs(t.durationMs));
             auto *item = new QListWidgetItem(dur, m_playlistView);
-            item->setData(Qt::UserRole, t.filePath);
+            item->setData(Qt::UserRole,     t.filePath);
+            item->setData(Qt::UserRole + 1, album.artPath); // store art path for palette on play
         }
     }
 }
@@ -338,21 +336,25 @@ void MainWindow::onArtistSelected(int listRow)
 void MainWindow::onAlbumClicked()
 {
     int albumId = sender()->property("albumId").toInt();
+    Album album = m_db->albumById(albumId);
 
     m_playlistView->clear();
     for (const Track &t : m_db->tracksByAlbum(albumId)) {
         QString dur = QString("%1. %2  [%3]")
                           .arg(t.trackNumber).arg(t.title).arg(formatMs(t.durationMs));
         auto *item = new QListWidgetItem(dur, m_playlistView);
-        item->setData(Qt::UserRole, t.filePath);
+        item->setData(Qt::UserRole,     t.filePath);
+        item->setData(Qt::UserRole + 1, album.artPath); // store art path for palette on play
     }
 
-    Album album = m_db->albumById(albumId);
     if (!album.artPath.isEmpty()) {
         QPixmap px(album.artPath);
-        if (!px.isNull())
+        if (!px.isNull()) {
             m_nowPlayingArt->setPixmap(px);
-            extractColorPalette(px);
+            // Only update palette if nothing is currently playing
+            if (m_player->playbackState() != QMediaPlayer::PlayingState)
+                extractColorPalette(px);
+        }
     }
 }
 
@@ -371,9 +373,20 @@ void MainWindow::playTrack(const QString &filePath)
     m_player->setSource(QUrl::fromLocalFile(filePath));
     m_player->play();
     m_playPauseButton->setText("⏸");
-
-    // Highlight playing row
     m_playlistView->setCurrentRow(m_currentPlaylistRow);
+
+    // Update art and palette from the playing track's album art
+    QListWidgetItem *item = m_playlistView->item(m_currentPlaylistRow);
+    if (item) {
+        QString artPath = item->data(Qt::UserRole + 1).toString();
+        if (!artPath.isEmpty()) {
+            QPixmap px(artPath);
+            if (!px.isNull()) {
+                m_nowPlayingArt->setPixmap(px);
+                extractColorPalette(px);
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -388,7 +401,7 @@ void MainWindow::playNext()
             playTrack(path);
             return;
         }
-        ++next; // skip album header rows
+        ++next;
     }
     // End of playlist
     m_playPauseButton->setText("▶");
@@ -401,9 +414,19 @@ void MainWindow::onPlayPauseClicked()
     if (m_player->playbackState() == QMediaPlayer::PlayingState) {
         m_player->pause();
         m_playPauseButton->setText("▶");
-    } else {
+    } else if (m_player->source().isValid()) {
         m_player->play();
         m_playPauseButton->setText("⏸");
+    } else if (m_playlistView->count() > 0) {
+        // Nothing loaded yet — start from first track (skip header items)
+        for (int i = 0; i < m_playlistView->count(); ++i) {
+            QString path = m_playlistView->item(i)->data(Qt::UserRole).toString();
+            if (!path.isEmpty()) {
+                m_currentPlaylistRow = i;
+                playTrack(path);
+                break;
+            }
+        }
     }
 }
 
@@ -469,8 +492,6 @@ void MainWindow::onRefreshClicked()
     loadArtists();
     m_statusLabel->setText("Library refreshed.");
 }
-// Pick the first colour in the palette whose saturation and lightness
-// fall within the given ranges (0.0–1.0). If none found, returns invalid QColor.
 
 void MainWindow::extractColorPalette(const QPixmap &pixmap)
 {
@@ -478,7 +499,6 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
 
     QImage image = pixmap.toImage().convertToFormat(QImage::Format_ARGB32);
 
-    // Offload all colour logic to the dedicated class
     QHash<QString, QColor> swatchMap = PaletteGenerator::generateSwatches(image, 12);
 
     // Debug output
@@ -486,20 +506,17 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     for (auto it = swatchMap.begin(); it != swatchMap.end(); ++it)
         qDebug().noquote() << " " << it.key() << ":" << it.value().name();
 
-    // Helper to resolve theme keys to actual colours
     auto colorFor = [&](const QString &uiKey) -> QColor {
         QString swatchName = m_themeMap.value(uiKey, "DarkMuted");
         return swatchMap.value(swatchName, QColor("#333"));
     };
 
-    QColor bgColor      = colorFor("background");
-    QColor panelColor   = colorFor("panels");
     QColor elementColor = colorFor("elements");
+    QColor panelColor   = colorFor("panels");
     QColor transportBg  = colorFor("transport");
     QColor seekbarColor = colorFor("seekbar");
     QColor buttonColor  = colorFor("buttons");
 
-    // 2) All panel frames
     QString panelStyle = QString(
                              "QFrame { background-color: rgba(0,0,0,0.45); border-radius: 6px; }"
                              "QLabel { color: %1; background: transparent; }"
@@ -511,11 +528,9 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     m_artistPanel->setStyleSheet(panelStyle);
     m_albumPanel->setStyleSheet(panelStyle);
     m_spectrumPanel->setStyleSheet(panelStyle);
-    //m_lyricPanel->setStyleSheet(panelStyle);
     m_palettePanel->setStyleSheet(panelStyle);
     m_playlistPanel->setStyleSheet(panelStyle);
 
-    // 3) Transport bar and its controls
     m_transportFrame->setStyleSheet(
         QString("QFrame { background-color: %1; border-radius: 4px; }").arg(transportBg.name()));
 
@@ -531,13 +546,12 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     m_seekBar->setStyleSheet(sliderStyle);
     m_volumeSlider->setStyleSheet(sliderStyle);
 
-    // 4) Album grid and scroll area
     m_albumScroll->viewport()->setStyleSheet(
         QString("background-color: %1;").arg(panelColor.name()));
     m_albumGrid->setStyleSheet(
         QString("background-color: %1;").arg(panelColor.name()));
-    showPaletteSwatches(swatchMap);
 
+    showPaletteSwatches(swatchMap);
 
     m_bgWidget->setColors(
         swatchMap.value("DarkVibrant"),
@@ -545,6 +559,7 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
         swatchMap.value("DarkMuted")
         );
 }
+
 void MainWindow::loadTheme(const QString &filePath)
 {
     QFile file(filePath);
@@ -566,6 +581,7 @@ void MainWindow::loadTheme(const QString &filePath)
     for (auto it = obj.begin(); it != obj.end(); ++it)
         m_themeMap.insert(it.key(), it.value().toString());
 }
+
 void MainWindow::showPaletteSwatches(const QHash<QString, QColor> &swatches)
 {
     QLayoutItem *item;
@@ -577,7 +593,7 @@ void MainWindow::showPaletteSwatches(const QHash<QString, QColor> &swatches)
         QLabel *swatch = new QLabel;
         swatch->setFixedSize(32, 32);
         swatch->setStyleSheet(QString("background:%1; border-radius:4px;").arg(it.value().name()));
-        swatch->setToolTip(it.key() + "\n" + it.value().name()); // e.g. "DarkVibrant\n#3a1f2e"
+        swatch->setToolTip(it.key() + "\n" + it.value().name());
         m_paletteView->layout()->addWidget(swatch);
     }
 }

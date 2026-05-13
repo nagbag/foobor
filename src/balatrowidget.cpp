@@ -13,6 +13,7 @@ static const char *fragSrc = R"(
 #version 330 core
 uniform vec2  iResolution;
 uniform float iTime;
+uniform float uSaturation;
 uniform vec4  colour1;
 uniform vec4  colour2;
 uniform vec4  colour3;
@@ -56,9 +57,17 @@ vec4 effect(vec2 screenSize, vec2 screen_coords) {
     float light = (LIGHTING - 0.2) * max(c1p * 5.0 - 4.0, 0.0)
                 + LIGHTING * max(c2p * 5.0 - 4.0, 0.0);
 
-    return (0.3 / CONTRAST) * colour1
-         + (1.0 - 0.3 / CONTRAST) * (colour1 * c1p + colour2 * c2p
-         + vec4(c3p * colour3.rgb, c3p * colour1.a)) + light;
+
+
+
+    vec4 col = (0.3 / CONTRAST) * colour1
+             + (1.0 - 0.3 / CONTRAST) * (colour1 * c1p + colour2 * c2p
+             + vec4(c3p * colour3.rgb, c3p * colour1.a)) + light;
+
+    // Desaturate when not playing
+    float grey = dot(col.rgb, vec3(0.299, 0.587, 0.114));
+    col.rgb = mix(vec3(grey), col.rgb, uSaturation);
+    return col;
 }
 
 void main() {
@@ -96,19 +105,34 @@ void BalatroBgWidget::paintGL()
 {
     QOpenGLFunctions *f = QOpenGLContext::currentContext()->functions();
 
-    m_program.bind();
-    m_program.setUniformValue("iResolution",
-                              QVector2D(width(), height()));
-    m_program.setUniformValue("iTime",
-                              float(m_elapsed.elapsed()) / 1000.0f);
-    m_program.setUniformValue("colour1",
-                              QVector4D(m_c1.redF(), m_c1.greenF(), m_c1.blueF(), 1.0f));
-    m_program.setUniformValue("colour2",
-                              QVector4D(m_c2.redF(), m_c2.greenF(), m_c2.blueF(), 1.0f));
-    m_program.setUniformValue("colour3",
-                              QVector4D(m_c3.redF(), m_c3.greenF(), m_c3.blueF(), 1.0f));
+    // Real time delta since last frame
+    qint64 now = m_elapsed.elapsed();
+    float dt = (now - m_lastElapsed) / 1000.0f;
+    m_lastElapsed = now;
 
-    // Full-screen triangle pair
+    // Clamp dt to avoid huge jumps if the window was hidden etc.
+    dt = qMin(dt, 0.1f);
+
+    // Advance blend
+    if (m_playing)
+        m_blend = qMin(1.0f, m_blend + dt / 2.0f);
+    else
+        m_blend = qMax(0.0f, m_blend - dt / 5.0f);
+
+    float speed      = 0.15f + m_blend * (1.0f - 0.15f);
+    float saturation = 0.4f  + m_blend * (1.0f - 0.4f);
+
+    // Accumulate shader time at current speed
+    m_shaderTime += dt * speed;
+
+    m_program.bind();
+    m_program.setUniformValue("iResolution", QVector2D(width(), height()));
+    m_program.setUniformValue("iTime",       m_shaderTime);
+    m_program.setUniformValue("uSaturation", saturation);
+    m_program.setUniformValue("colour1",     QVector4D(m_c1.redF(), m_c1.greenF(), m_c1.blueF(), 1.0f));
+    m_program.setUniformValue("colour2",     QVector4D(m_c2.redF(), m_c2.greenF(), m_c2.blueF(), 1.0f));
+    m_program.setUniformValue("colour3",     QVector4D(m_c3.redF(), m_c3.greenF(), m_c3.blueF(), 1.0f));
+
     float verts[] = { -1,-1,  1,-1,  1,1,  -1,-1,  1,1,  -1,1 };
     int loc = m_program.attributeLocation("position");
     m_program.enableAttributeArray(loc);
@@ -116,4 +140,8 @@ void BalatroBgWidget::paintGL()
     f->glDrawArrays(GL_TRIANGLES, 0, 6);
     m_program.disableAttributeArray(loc);
     m_program.release();
+}
+void BalatroBgWidget::setPlaying(bool playing)
+{
+    m_playing = playing;
 }

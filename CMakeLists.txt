@@ -29,7 +29,7 @@ add_executable(musicplayer
     src/FastColorThief.cpp
     src/FastColorThief.h
     src/balatrowidget.cpp
-    src/balatrowidget.cpp   # added directly here
+    src/balatrowidget.h   # added directly here
 )
 
 target_include_directories(musicplayer PRIVATE
