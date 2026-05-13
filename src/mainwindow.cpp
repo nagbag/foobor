@@ -287,7 +287,7 @@ void MainWindow::loadAlbumCovers(int artistId)
             artButton->setText("♪");
         }
         artButton->setProperty("albumId", album.id);
-        connect(artButton, &QPushButton::clicked, this, &MainWindow::onAlbumClicked);
+        connect(artButton, &QPushButton::clicked, this, &MainWindow::onAlbumClicked); // When artButton is clicked, call MainWindow::onAlbumClicked() on this window
 
         auto *titleLabel = new QLabel(album.title, cell);
         titleLabel->setAlignment(Qt::AlignCenter);
@@ -335,29 +335,38 @@ void MainWindow::onArtistSelected(int listRow)
 // ---------------------------------------------------------------------------
 void MainWindow::onAlbumClicked()
 {
-    int albumId = sender()->property("albumId").toInt();
-    Album album = m_db->albumById(albumId);
+    int albumId = sender()->property("albumId").toInt(); // Get albumId property from clicked button
+    Album album = m_db->albumById(albumId); // Fetch album data from database
 
-    m_playlistView->clear();
-    for (const Track &t : m_db->tracksByAlbum(albumId)) {
-        QString dur = QString("%1. %2  [%3]")
-                          .arg(t.trackNumber).arg(t.title).arg(formatMs(t.durationMs));
-        auto *item = new QListWidgetItem(dur, m_playlistView);
-        item->setData(Qt::UserRole,     t.filePath);
-        item->setData(Qt::UserRole + 1, album.artPath); // store art path for palette on play
+    m_playlistView->clear(); // Remove all existing playlist items
+
+    for (const Track &t : m_db->tracksByAlbum(albumId)) { // Loop through all tracks in album
+
+        QString dur = QString("%1. %2  [%3]") // Create formatted display string
+                          .arg(t.trackNumber) // Insert track number into %1
+                          .arg(t.title) // Insert track title into %2
+                          .arg(formatMs(t.durationMs)); // Insert formatted duration into %3
+
+        auto *item = new QListWidgetItem(dur, m_playlistView); // Create new playlist item
+
+        item->setData(Qt::UserRole,     t.filePath); // Store track file path in hidden item data
+        item->setData(Qt::UserRole + 1, album.artPath); // Store album art path in hidden item data
     }
+/*
+    if (!album.artPath.isEmpty()) { // Check if album artwork path exists
 
-    if (!album.artPath.isEmpty()) {
-        QPixmap px(album.artPath);
-        if (!px.isNull()) {
-            m_nowPlayingArt->setPixmap(px);
+        QPixmap px(album.artPath); // Load artwork image into pixmap
+
+        if (!px.isNull()) { // Check image loaded successfully
+
+            m_nowPlayingArt->setPixmap(px); // Display album artwork in UI
+
             // Only update palette if nothing is currently playing
-            if (m_player->playbackState() != QMediaPlayer::PlayingState)
-                extractColorPalette(px);
+            if (m_player->playbackState() != QMediaPlayer::PlayingState) // Check if player is stopped/paused
+                extractColorPalette(px); // Generate UI colours from album art
         }
-    }
+    }*/
 }
-
 // ---------------------------------------------------------------------------
 void MainWindow::onTrackDoubleClicked(QListWidgetItem *item)
 {
