@@ -7,7 +7,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets Sql Multimedia)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets Sql Multimedia OpenGLWidgets OpenGL)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(TAGLIB REQUIRED taglib)
 
@@ -25,7 +25,11 @@ add_executable(musicplayer
     src/palettegenerator.h
     src/colorthief.cpp
     src/cmap.hpp src/constants.hpp
-    src/VBox.hpp   # added directly here
+    src/VBox.hpp
+    src/FastColorThief.cpp
+    src/FastColorThief.h
+    src/balatrowidget.cpp
+    src/balatrowidget.cpp   # added directly here
 )
 
 target_include_directories(musicplayer PRIVATE
@@ -39,10 +43,8 @@ target_link_libraries(musicplayer PRIVATE
     Qt6::Widgets
     Qt6::Sql
     Qt6::Multimedia
+    Qt6::OpenGL
+    Qt6::OpenGLWidgets
     ${TAGLIB_LIBRARIES}
 )
-target_sources(musicplayer PRIVATE
-    src/FastColorThief.cpp
-    src/colorthief.cpp
-    # ... rest of your files
-)
+

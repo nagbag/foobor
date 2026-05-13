@@ -85,8 +85,15 @@ void MainWindow::setupUi()
     setWindowTitle("Music Player");
     showMaximized();
 
-    auto *central    = new QWidget(this);
+    m_bgWidget = new BalatroBgWidget(this);
+    setCentralWidget(m_bgWidget);
+
+    auto *central = new QWidget(m_bgWidget);
+    central->setAttribute(Qt::WA_TranslucentBackground);
     auto *rootLayout = new QVBoxLayout(central);
+    central->setGeometry(m_bgWidget->rect());
+    connect(m_bgWidget, &BalatroBgWidget::resized, central,
+            [central, this]{ central->setGeometry(m_bgWidget->rect()); });
     rootLayout->setContentsMargins(6, 6, 6, 6);
     rootLayout->setSpacing(4);
 
@@ -213,7 +220,6 @@ void MainWindow::setupUi()
     mainSplit->setStretchFactor(1, 1);
 
     rootLayout->addWidget(mainSplit, 1);
-    setCentralWidget(central);
 
     // ── Connections ──────────────────────────────────────────────────────────
     connect(m_scanButton,     &QPushButton::clicked,          this, &MainWindow::onScanClicked);
@@ -493,15 +499,13 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     QColor seekbarColor = colorFor("seekbar");
     QColor buttonColor  = colorFor("buttons");
 
-    // 1) Main window background
-    centralWidget()->setStyleSheet(
-        QString("background-color: %1;").arg(bgColor.name()));
-
     // 2) All panel frames
     QString panelStyle = QString(
-                             "QFrame { background-color: %1; border-radius: 4px; }"
-                             "QLabel { color: %2; }"
-                             ).arg(panelColor.name(), elementColor.name());
+                             "QFrame { background-color: rgba(0,0,0,0.45); border-radius: 6px; }"
+                             "QLabel { color: %1; background: transparent; }"
+                             "QListWidget { background: transparent; color: %1; }"
+                             "QScrollArea { background: transparent; }"
+                             ).arg(elementColor.name());
 
     m_nowPlayingPanel->setStyleSheet(panelStyle);
     m_artistPanel->setStyleSheet(panelStyle);
@@ -533,6 +537,13 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     m_albumGrid->setStyleSheet(
         QString("background-color: %1;").arg(panelColor.name()));
     showPaletteSwatches(swatchMap);
+
+
+    m_bgWidget->setColors(
+        swatchMap.value("DarkVibrant"),
+        swatchMap.value("Vibrant"),
+        swatchMap.value("DarkMuted")
+        );
 }
 void MainWindow::loadTheme(const QString &filePath)
 {

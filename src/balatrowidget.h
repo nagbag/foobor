@@ -1,0 +1,29 @@
+#pragma once
+#include <QOpenGLWidget>
+#include <QOpenGLShaderProgram>
+#include <QTimer>
+#include <QColor>
+#include <QElapsedTimer>
+
+class BalatroBgWidget : public QOpenGLWidget
+{
+    Q_OBJECT
+public:
+    explicit BalatroBgWidget(QWidget *parent = nullptr);
+    void setColors(const QColor &c1, const QColor &c2, const QColor &c3);
+
+signals:
+    void resized();
+
+protected:
+    void initializeGL() override;
+    void resizeGL(int w, int h) override;
+    void paintGL() override;
+
+private:
+    QOpenGLShaderProgram m_program;
+    QTimer               m_timer;
+    QElapsedTimer        m_elapsed;
+    QColor               m_c1, m_c2, m_c3;
+};
+

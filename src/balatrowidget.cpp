@@ -1,0 +1,119 @@
+#include "balatrowidget.h"
+#include <QOpenGLFunctions>
+
+static const char *vertSrc = R"(
+#version 330 core
+in vec2 position;
+void main() {
+    gl_Position = vec4(position, 0.0, 1.0);
+}
+)";
+
+static const char *fragSrc = R"(
+#version 330 core
+uniform vec2  iResolution;
+uniform float iTime;
+uniform vec4  colour1;
+uniform vec4  colour2;
+uniform vec4  colour3;
+out vec4 fragColor;
+
+#define SPIN_ROTATION -2.0
+#define SPIN_SPEED 7.0
+#define CONTRAST 3.5
+#define LIGHTING 0.4
+#define SPIN_AMOUNT 0.25
+#define SPIN_EASE 1.0
+
+vec4 effect(vec2 screenSize, vec2 screen_coords) {
+    vec2 uv = (screen_coords - 0.5 * screenSize) / length(screenSize);
+
+    float uv_len = length(uv);
+    float speed = SPIN_ROTATION * SPIN_EASE * 0.2 + 302.2;
+    float new_pixel_angle = atan(uv.y, uv.x) + speed
+        - SPIN_EASE * 20.0 * (1.0 * SPIN_AMOUNT * uv_len + (1.0 - 1.0 * SPIN_AMOUNT));
+
+    vec2 mid = (screenSize / length(screenSize)) / 2.0;
+    uv = vec2(uv_len * cos(new_pixel_angle) + mid.x,
+              uv_len * sin(new_pixel_angle) + mid.y) - mid;
+
+    uv *= 30.0;
+    float spd = iTime * SPIN_SPEED;
+    vec2 uv2 = vec2(uv.x + uv.y);
+
+    for (int i = 0; i < 5; i++) {
+        uv2 += sin(max(uv.x, uv.y)) + uv;
+        uv  += 0.5 * vec2(cos(5.1123314 + 0.353 * uv2.y + spd * 0.131121),
+                          sin(uv2.x - 0.113 * spd));
+        uv  -= 1.0 * cos(uv.x + uv.y) - 1.0 * sin(uv.x * 0.711 - uv.y);
+    }
+
+    float contrast_mod = 0.25 * CONTRAST + 0.5 * SPIN_AMOUNT + 1.2;
+    float paint_res = min(2.0, max(0.0, length(uv) * 0.035 * contrast_mod));
+    float c1p = max(0.0, 1.0 - contrast_mod * abs(1.0 - paint_res));
+    float c2p = max(0.0, 1.0 - contrast_mod * abs(paint_res));
+    float c3p = 1.0 - min(1.0, c1p + c2p);
+    float light = (LIGHTING - 0.2) * max(c1p * 5.0 - 4.0, 0.0)
+                + LIGHTING * max(c2p * 5.0 - 4.0, 0.0);
+
+    return (0.3 / CONTRAST) * colour1
+         + (1.0 - 0.3 / CONTRAST) * (colour1 * c1p + colour2 * c2p
+         + vec4(c3p * colour3.rgb, c3p * colour1.a)) + light;
+}
+
+void main() {
+    fragColor = effect(iResolution, gl_FragCoord.xy);
+}
+)";
+
+BalatroBgWidget::BalatroBgWidget(QWidget *parent)
+    : QOpenGLWidget(parent)
+    , m_c1(Qt::black), m_c2(Qt::black), m_c3(Qt::black)
+{
+    connect(&m_timer, &QTimer::timeout, this, QOverload<>::of(&BalatroBgWidget::update));
+    m_timer.start(16); // ~60fps
+    m_elapsed.start();
+}
+
+void BalatroBgWidget::setColors(const QColor &c1, const QColor &c2, const QColor &c3)
+{
+    m_c1 = c1; m_c2 = c2; m_c3 = c3;
+    update();
+}
+
+void BalatroBgWidget::initializeGL()
+{
+    m_program.addShaderFromSourceCode(QOpenGLShader::Vertex,   vertSrc);
+    m_program.addShaderFromSourceCode(QOpenGLShader::Fragment, fragSrc);
+    m_program.link();
+}
+
+void BalatroBgWidget::resizeGL(int w, int h) {
+    glViewport(0, 0, w, h);
+    emit resized();
+}
+void BalatroBgWidget::paintGL()
+{
+    QOpenGLFunctions *f = QOpenGLContext::currentContext()->functions();
+
+    m_program.bind();
+    m_program.setUniformValue("iResolution",
+                              QVector2D(width(), height()));
+    m_program.setUniformValue("iTime",
+                              float(m_elapsed.elapsed()) / 1000.0f);
+    m_program.setUniformValue("colour1",
+                              QVector4D(m_c1.redF(), m_c1.greenF(), m_c1.blueF(), 1.0f));
+    m_program.setUniformValue("colour2",
+                              QVector4D(m_c2.redF(), m_c2.greenF(), m_c2.blueF(), 1.0f));
+    m_program.setUniformValue("colour3",
+                              QVector4D(m_c3.redF(), m_c3.greenF(), m_c3.blueF(), 1.0f));
+
+    // Full-screen triangle pair
+    float verts[] = { -1,-1,  1,-1,  1,1,  -1,-1,  1,1,  -1,1 };
+    int loc = m_program.attributeLocation("position");
+    m_program.enableAttributeArray(loc);
+    m_program.setAttributeArray(loc, GL_FLOAT, verts, 2);
+    f->glDrawArrays(GL_TRIANGLES, 0, 6);
+    m_program.disableAttributeArray(loc);
+    m_program.release();
+}

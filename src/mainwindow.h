@@ -3,6 +3,9 @@
 #include "database.h"
 #include "scanner.h"
 #include "artwidget.h"
+#include "balatrowidget.h"
+// in private members:
+
 
 #include <QMainWindow>
 #include <QListWidget>
@@ -14,6 +17,7 @@
 #include <QSlider>
 #include <QMediaPlayer>
 #include <QAudioOutput>
+
 
 class MainWindow : public QMainWindow
 {
@@ -50,11 +54,12 @@ private:
     void extractColorPalette(const QPixmap &pixmap);
     void showPaletteSwatches(const QHash<QString, QColor> &swatches);
 
+    BalatroBgWidget *m_bgWidget = nullptr;
+
     QWidget *m_artistPanel = nullptr;
     QWidget *m_albumPanel = nullptr;
     QWidget *m_spectrumPanel = nullptr;
     //QWidget *m_lyricPanel = nullptr;
-    QWidget *m_paletteView = nullptr;
     QWidget *m_playlistPanel = nullptr;
     QHash<QString, QString> m_themeMap;   // key: UI-area, value: swatch name
     QScrollArea *m_albumScroll = nullptr;
@@ -88,6 +93,7 @@ private:
     // Bottom row panels
     // QLabel        *m_lyricView;
     QWidget       *m_palettePanel = nullptr;
+    QWidget       *m_paletteView = nullptr;
     QListWidget   *m_playlistView;
 
     // Toolbar
