@@ -133,12 +133,12 @@ void MainWindow::setupUi()
     m_seekBar->setRange(0, 0);
     m_seekBar->setToolTip("Seek");
 
-    auto *volIcon = new QLabel("🔊", this);
-    m_volumeSlider = new QSlider(Qt::Horizontal, this);
-    m_volumeSlider->setRange(0, 100);
-    m_volumeSlider->setValue(70);
-    m_volumeSlider->setFixedWidth(100);
-    m_volumeSlider->setToolTip("Volume");
+    auto *volIcon = new QLabel("🔊", this); // Create a label showing a speaker icon in the UI
+    m_volumeSlider = new QSlider(Qt::Horizontal, this); // Create a horizontal slider widget for volume control
+    m_volumeSlider->setRange(0, 100); // Set slider minimum and maximum values
+    m_volumeSlider->setValue(50); // Set the slider's starting position to 70
+    m_volumeSlider->setFixedWidth(100); // Set the slider width in pixels
+    m_volumeSlider->setToolTip("Volume"); // Show "Volume" text when hovering mouse over slider
 
     transport->addWidget(m_playPauseButton);
     transport->addWidget(m_timeLabel);
@@ -466,7 +466,11 @@ void MainWindow::onSeekBarMoved(int value)
 
 void MainWindow::onVolumeChanged(int value)
 {
-    m_audioOutput->setVolume(value / 100.0f);
+    // m_audioOutput->setVolume(value / 1000.0f);
+    const float minDB = -60.0f; // minDB is volume (in dB) when slider is 0. If minDB -60, volume = 10^(-60/20) = 0.001.
+    float db = minDB * (1.0f - value / 100.0f);          // slider 0 → -60 dB, slider 1000 → 0 dB
+    float volume = qPow(10.0f, db / 20.0f);               // convert dB to linear amplitude
+    m_audioOutput->setVolume(volume);
 }
 
 // ---------------------------------------------------------------------------
