@@ -184,7 +184,7 @@ void MainWindow::setupUi()
     auto *bottomSplit = new QSplitter(Qt::Horizontal, this);
     bottomSplit->setChildrenCollapsible(false);
 
-    m_lyricView = new QLabel(this);
+    /* m_lyricView = new QLabel(this);
     m_lyricView->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     m_lyricView->setWordWrap(true);
     m_lyricView->setText("Lyrics will appear here.");
@@ -193,7 +193,14 @@ void MainWindow::setupUi()
     lyricScroll->setWidget(m_lyricView);
     lyricScroll->setWidgetResizable(true);
     m_lyricPanel = makePanel("Lyrics", lyricScroll, this);
-    bottomSplit->addWidget(m_lyricPanel);
+    bottomSplit->addWidget(m_lyricPanel);*/
+
+    m_paletteView = new QWidget;
+    m_paletteView->setLayout(new QHBoxLayout);
+    m_paletteView->layout()->setContentsMargins(4, 4, 4, 4);
+    m_paletteView->layout()->setSpacing(4);
+    m_palettePanel = makePanel("Palette", m_paletteView, this);
+    bottomSplit->addWidget(m_palettePanel);
 
     m_playlistView = new QListWidget(this);
     m_playlistPanel = makePanel("Playlist", m_playlistView, this);
@@ -500,7 +507,8 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     m_artistPanel->setStyleSheet(panelStyle);
     m_albumPanel->setStyleSheet(panelStyle);
     m_spectrumPanel->setStyleSheet(panelStyle);
-    m_lyricPanel->setStyleSheet(panelStyle);
+    //m_lyricPanel->setStyleSheet(panelStyle);
+    m_palettePanel->setStyleSheet(panelStyle);
     m_playlistPanel->setStyleSheet(panelStyle);
 
     // 3) Transport bar and its controls
@@ -524,6 +532,7 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
         QString("background-color: %1;").arg(panelColor.name()));
     m_albumGrid->setStyleSheet(
         QString("background-color: %1;").arg(panelColor.name()));
+    showPaletteSwatches(swatchMap);
 }
 void MainWindow::loadTheme(const QString &filePath)
 {
@@ -545,4 +554,19 @@ void MainWindow::loadTheme(const QString &filePath)
     m_themeMap.clear();
     for (auto it = obj.begin(); it != obj.end(); ++it)
         m_themeMap.insert(it.key(), it.value().toString());
+}
+void MainWindow::showPaletteSwatches(const QHash<QString, QColor> &swatches)
+{
+    QLayoutItem *item;
+    while ((item = m_paletteView->layout()->takeAt(0))) {
+        delete item->widget();
+        delete item;
+    }
+    for (auto it = swatches.cbegin(); it != swatches.cend(); ++it) {
+        QLabel *swatch = new QLabel;
+        swatch->setFixedSize(32, 32);
+        swatch->setStyleSheet(QString("background:%1; border-radius:4px;").arg(it.value().name()));
+        swatch->setToolTip(it.key() + "\n" + it.value().name()); // e.g. "DarkVibrant\n#3a1f2e"
+        m_paletteView->layout()->addWidget(swatch);
+    }
 }

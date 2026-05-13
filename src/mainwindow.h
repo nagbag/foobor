@@ -48,11 +48,13 @@ private:
     void playNext();
     void loadTheme(const QString &filePath);
     void extractColorPalette(const QPixmap &pixmap);
+    void showPaletteSwatches(const QHash<QString, QColor> &swatches);
 
     QWidget *m_artistPanel = nullptr;
     QWidget *m_albumPanel = nullptr;
     QWidget *m_spectrumPanel = nullptr;
-    QWidget *m_lyricPanel = nullptr;
+    //QWidget *m_lyricPanel = nullptr;
+    QWidget *m_paletteView = nullptr;
     QWidget *m_playlistPanel = nullptr;
     QHash<QString, QString> m_themeMap;   // key: UI-area, value: swatch name
     QScrollArea *m_albumScroll = nullptr;
@@ -84,7 +86,8 @@ private:
     QWidget       *m_spectrumWidget;
 
     // Bottom row panels
-    QLabel        *m_lyricView;
+    // QLabel        *m_lyricView;
+    QWidget       *m_palettePanel = nullptr;
     QListWidget   *m_playlistView;
 
     // Toolbar
