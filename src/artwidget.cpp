@@ -6,7 +6,7 @@ ArtWidget::ArtWidget(QWidget *parent)
 {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setMinimumSize(100, 100);
-    setStyleSheet("background:#1a1a1a;");
+    setStyleSheet("background:#1a1a1a;"); // change
 }
 
 void ArtWidget::setPixmap(const QPixmap &pixmap)

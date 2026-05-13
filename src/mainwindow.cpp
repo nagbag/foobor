@@ -18,6 +18,7 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QDir>
+#include <iostream>
 
 
 static QWidget *makePanel(const QString &title, QWidget *content, QWidget *parent)
@@ -214,6 +215,24 @@ void MainWindow::setupUi()
     mainSplit->setStretchFactor(1, 1);
 
     rootLayout->addWidget(mainSplit, 1);
+
+    // ── Default panel style (transparent until theme loaded) ────────────────
+    QString defaultPanelStyle =
+        "QFrame { background-color: rgba(0,0,0,0.45); border-radius: 6px; }"
+        "QLabel { color: #ccc; background: transparent; }"
+        "QListWidget { background: transparent; color: #ccc; }"
+        "QScrollArea { background: transparent; }";
+
+    m_nowPlayingPanel->setStyleSheet(defaultPanelStyle);
+    m_artistPanel->setStyleSheet(defaultPanelStyle);
+    m_albumPanel->setStyleSheet(defaultPanelStyle);
+    m_spectrumPanel->setStyleSheet(defaultPanelStyle);
+    m_palettePanel->setStyleSheet(defaultPanelStyle);
+    m_playlistPanel->setStyleSheet(defaultPanelStyle);
+
+    m_albumScroll->setStyleSheet("background: transparent;");
+    m_albumScroll->viewport()->setStyleSheet("background: transparent;");
+    m_albumGrid->setStyleSheet("background: transparent;");
 
     // ── Connections ──────────────────────────────────────────────────────────
     connect(m_scanButton,     &QPushButton::clicked,           this, &MainWindow::onScanClicked);
@@ -485,6 +504,7 @@ void MainWindow::onScanClicked()
     QMetaObject::invokeMethod(m_scanner, [this, dir]() {
         m_scanner->scan({dir});
     });
+    // std::cout << dir.toStdString() << std::endl;
 }
 
 void MainWindow::onFileScanned(const QString &path)
@@ -559,10 +579,8 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     m_seekBar->setStyleSheet(sliderStyle);
     m_volumeSlider->setStyleSheet(sliderStyle);
 
-    m_albumScroll->viewport()->setStyleSheet(
-        QString("background-color: %1;").arg(panelColor.name()));
-    m_albumGrid->setStyleSheet(
-        QString("background-color: %1;").arg(panelColor.name()));
+    m_albumScroll->viewport()->setStyleSheet("background: transparent;");
+    m_albumGrid->setStyleSheet("background: transparent;");
 
     showPaletteSwatches(swatchMap);
 
