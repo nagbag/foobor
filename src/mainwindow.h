@@ -7,6 +7,8 @@
 #include "spectrumanalyzer.h"
 #include "spectrumwidget.h"
 #include "GStPlayer.h"
+#include "playlistWidget.h"
+#include "settingsWindow.h"
 
 #include <QMainWindow>
 #include <QListWidget>
@@ -33,7 +35,7 @@ private slots:
     void onRefreshClicked();
     void onAlbumClicked();
     void onAlbumDoubleClicked(QPushButton *btn);
-    void onTrackDoubleClicked(QListWidgetItem *item);
+    void onTrackDoubleClicked(const QString &filePath, int gstIndex);
     void onScanFinished(int added, int updated);
     void onFileScanned(const QString &path);
     void onArtistSelected(int row);
@@ -100,7 +102,7 @@ private:
 
     QWidget     *m_palettePanel  = nullptr;
     QWidget     *m_paletteView   = nullptr;
-    QListWidget *m_playlistView;
+    PlaylistWidget *m_playlistView;
 
     // Toolbar
     QPushButton *m_scanButton;

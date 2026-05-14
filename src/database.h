@@ -56,6 +56,7 @@ public:
     Album albumById(int albumId);
     QList<Track>  tracksByAlbum(int albumId);
     QList<Track>  allTracks();
+    Artist artistById(int id);
 
 private:
     void createTables();

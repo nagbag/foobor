@@ -197,7 +197,7 @@ void MainWindow::setupUi()
     m_palettePanel = makePanel("Palette", m_paletteView, this);
     m_bottomSplit->addWidget(m_palettePanel);
 
-    m_playlistView  = new QListWidget(this);
+    m_playlistView  = new PlaylistWidget(this);
     m_playlistPanel = makePanel("Playlist", m_playlistView, this);
     m_bottomSplit->addWidget(m_playlistPanel);
     m_bottomSplit->setStretchFactor(0, 1);
@@ -232,9 +232,19 @@ void MainWindow::setupUi()
     connect(m_scanButton,    &QPushButton::clicked,           this, &MainWindow::onScanClicked);
     connect(m_refreshButton, &QPushButton::clicked,           this, &MainWindow::onRefreshClicked);
     connect(m_artistList,    &QListWidget::currentRowChanged, this, &MainWindow::onArtistSelected);
-    connect(m_playlistView,  &QListWidget::itemDoubleClicked, this, &MainWindow::onTrackDoubleClicked);
     connect(m_playPauseButton, &QPushButton::clicked,         this, &MainWindow::onPlayPauseClicked);
     connect(m_volumeSlider, &QSlider::valueChanged, this, &MainWindow::onVolumeChanged);
+
+    connect(m_playlistView, &PlaylistWidget::trackDoubleClicked,
+            this, &MainWindow::onTrackDoubleClicked);
+    connect(m_playlistView, &PlaylistWidget::settingsRequested, this, [this]{
+        auto *sw = new SettingsWindow(this);
+        connect(sw, &SettingsWindow::playlistSettingsChanged,
+                m_playlistView, &PlaylistWidget::applySettings);
+        sw->setAttribute(Qt::WA_DeleteOnClose);
+        sw->show();
+    });
+
     connect(m_seekBar, &QSlider::sliderPressed, this, [this]{
         m_seekBarBeingDragged = true;
     });
@@ -315,126 +325,91 @@ void MainWindow::loadAlbumCovers(int artistId)
 // ---------------------------------------------------------------------------
 void MainWindow::onArtistSelected(int listRow)
 {
-    qDebug() << "onArtistSelected";
     if (listRow < 0) return;
     int artistId = m_artistList->item(listRow)->data(Qt::UserRole).toInt();
     loadAlbumCovers(artistId);
 
-    m_playlistView->clear();
-    QStringList paths;
+    QList<PlaylistEntry> entries;
     for (const Album &album : m_db->albumsByArtist(artistId)) {
-        auto *header = new QListWidgetItem(
-            "▸ " + album.title + (album.year ? "  (" + QString::number(album.year) + ")" : ""),
-            m_playlistView);
-        QFont f = header->font(); f.setBold(true); header->setFont(f);
-        header->setData(Qt::UserRole, QString());
-
+        QString artistName = m_db->artistById(album.artistId).name;
         for (const Track &t : m_db->tracksByAlbum(album.id)) {
-            QString dur = QString("  %1. %2  [%3]")
-                              .arg(t.trackNumber).arg(t.title).arg(formatMs(t.durationMs));
-            auto *item = new QListWidgetItem(dur, m_playlistView);
-            item->setData(Qt::UserRole,     t.filePath);
-            item->setData(Qt::UserRole + 1, album.artPath);
-            paths << t.filePath;
+            PlaylistEntry e;
+            e.filePath    = t.filePath;
+            e.artPath     = album.artPath;
+            e.title       = t.title;
+            e.artist      = artistName;
+            e.album       = album.title;
+            e.genre       = album.genre;
+            e.trackNumber = t.trackNumber;
+            e.discNumber  = t.discNumber;
+            e.durationMs  = t.durationMs;
+            e.year        = album.year;
+            e.playCount   = t.playCount;
+            entries << e;
         }
     }
-    m_gst->setPlaylist(paths);
+    m_playlistView->setEntries(entries);
+    m_gst->setPlaylist(m_playlistView->filePaths());
 }
 
 // ---------------------------------------------------------------------------
 void MainWindow::onAlbumClicked()
 {
-    qDebug() << "onAlbumClicked";
-    int albumId = sender()->property("albumId").toInt();
-    Album album = m_db->albumById(albumId);
-
-    m_playlistView->clear();
-    QStringList paths;
-    for (const Track &t : m_db->tracksByAlbum(albumId)) {
-        QString dur = QString("%1. %2  [%3]")
-                          .arg(t.trackNumber).arg(t.title).arg(formatMs(t.durationMs));
-        auto *item = new QListWidgetItem(dur, m_playlistView);
-        item->setData(Qt::UserRole,     t.filePath);
-        item->setData(Qt::UserRole + 1, album.artPath);
-        paths << t.filePath;
-    }
-    m_gst->setPlaylist(paths);
+    // no-op — single click does nothing now
 }
 
 void MainWindow::onAlbumDoubleClicked(QPushButton *btn)
 {
     int albumId = btn->property("albumId").toInt();
     Album album = m_db->albumById(albumId);
+    QString artistName = m_db->artistById(album.artistId).name;
 
-    m_playlistView->clear();
-    QStringList paths;
+    QList<PlaylistEntry> entries;
     for (const Track &t : m_db->tracksByAlbum(albumId)) {
-        QString dur = QString("%1. %2  [%3]")
-                          .arg(t.trackNumber).arg(t.title).arg(formatMs(t.durationMs));
-        auto *item = new QListWidgetItem(dur, m_playlistView);
-        item->setData(Qt::UserRole,     t.filePath);
-        item->setData(Qt::UserRole + 1, album.artPath);
-        paths << t.filePath;
+        PlaylistEntry e;
+        e.filePath    = t.filePath;
+        e.artPath     = album.artPath;
+        e.title       = t.title;
+        e.artist      = artistName;
+        e.album       = album.title;
+        e.genre       = album.genre;
+        e.trackNumber = t.trackNumber;
+        e.discNumber  = t.discNumber;
+        e.durationMs  = t.durationMs;
+        e.year        = album.year;
+        e.playCount   = t.playCount;
+        entries << e;
     }
-    m_gst->setPlaylist(paths);
-    if (!paths.isEmpty())
-        playTrack(paths.first());
+    m_playlistView->setEntries(entries);
+    m_gst->setPlaylist(m_playlistView->filePaths());
+    if (!entries.isEmpty())
+        playTrack(entries.first().filePath);
 }
 
 // ---------------------------------------------------------------------------
-void MainWindow::onTrackDoubleClicked(QListWidgetItem *item)
+void MainWindow::onTrackDoubleClicked(const QString &filePath, int gstIndex)
 {
-    qDebug() << "onTrackDoubleClicked";
-    QString path = item->data(Qt::UserRole).toString();
-    if (path.isEmpty()) return;
-    m_currentPlaylistRow = m_playlistView->row(item);
-    playTrack(path);
+    m_currentPlaylistRow = gstIndex;
+    playTrack(filePath);
 }
 
 // ---------------------------------------------------------------------------
-void MainWindow::playTrack(const QString &filePath)
-{
-    // Find the index in GstPlayer's playlist and jump to it
-    // GstPlayer playlist is built from non-header items only,
-    // so we need to count only track items in the playlist view.
-    qDebug() << "playTrack";
-    int gstIndex = 0;
-    for (int i = 0; i < m_playlistView->count(); ++i) {
-        QString p = m_playlistView->item(i)->data(Qt::UserRole).toString();
-        if (p.isEmpty()) continue; // header
-        if (p == filePath) {
-            m_gst->playIndex(gstIndex);
-            m_playPauseButton->setText("⏸");
-            return;
-        }
-        ++gstIndex;
-    }
-}
+
 
 // ---------------------------------------------------------------------------
 void MainWindow::onTrackChanged(int index)
 {
-    if (m_seekBarBeingDragged) return;
-    qDebug() << "onTrackChanged";
-    // index is in GstPlayer's flat track list — map back to playlist view row
-    int gstIdx = 0;
-    for (int i = 0; i < m_playlistView->count(); ++i) {
-        QString p = m_playlistView->item(i)->data(Qt::UserRole).toString();
-        if (p.isEmpty()) continue;
-        if (gstIdx == index) {
-            m_currentPlaylistRow = i;
-            m_playlistView->setCurrentRow(i);
-            QString artPath = m_playlistView->item(i)->data(Qt::UserRole + 1).toString();
-            if (!artPath.isEmpty()) {
-                QPixmap px(artPath);
-                if (!px.isNull()) {
-                    m_nowPlayingArt->setPixmap(px);
-                    extractColorPalette(px);
-                }
-            }
-            return;
+    m_currentPlaylistRow = index;
+    m_playlistView->setCurrentRow(index);
+
+    const PlaylistEntry *e = m_playlistView->entryForItem(
+        m_playlistView->currentItem());
+    if (e && !e->artPath.isEmpty()) {
+        QPixmap px(e->artPath);
+        if (!px.isNull()) {
+            m_nowPlayingArt->setPixmap(px);
+            extractColorPalette(px);
         }
-        ++gstIdx;
     }
 }
 
@@ -448,15 +423,9 @@ void MainWindow::onPlayPauseClicked()
         m_gst->play();
         m_playPauseButton->setText("⏸");
     } else {
-        // Nothing loaded — start from first track
-        for (int i = 0; i < m_playlistView->count(); ++i) {
-            QString path = m_playlistView->item(i)->data(Qt::UserRole).toString();
-            if (!path.isEmpty()) {
-                m_currentPlaylistRow = i;
-                playTrack(path);
-                break;
-            }
-        }
+        QStringList paths = m_playlistView->filePaths();
+        if (!paths.isEmpty())
+            playTrack(paths.first());
     }
 }
 
@@ -650,4 +619,12 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         }
     }
     return QMainWindow::eventFilter(watched, event);
+}
+void MainWindow::playTrack(const QString &filePath)
+{
+    QStringList paths = m_playlistView->filePaths();
+    int idx = paths.indexOf(filePath);
+    if (idx < 0) return;
+    m_gst->playIndex(idx);
+    m_playPauseButton->setText("⏸");
 }

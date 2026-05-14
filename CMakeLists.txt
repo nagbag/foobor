@@ -28,6 +28,8 @@ add_executable(musicplayer
     src/spectrumanalyzer.cpp src/spectrumanalyzer.h
     src/GStPlayer.cpp       src/GStPlayer.h
     src/doubleClick.h src/doubleClick.cpp
+    src/settingsWindow.cpp src/settingsWindow.h
+    src/playlistWidget.cpp src/playlistWidget.h
 )
 
 target_include_directories(musicplayer PRIVATE

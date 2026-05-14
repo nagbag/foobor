@@ -284,3 +284,17 @@ Album Database::albumById(int albumId)
     }
     return a;
 }
+Artist Database::artistById(int id)
+{
+    Artist a;
+    QSqlQuery q(m_db);
+    q.prepare("SELECT id, name, sort_name FROM artists WHERE id = ?");
+    q.addBindValue(id);
+    q.exec();
+    if (q.next()) {
+        a.id       = q.value(0).toInt();
+        a.name     = q.value(1).toString();
+        a.sortName = q.value(2).toString();
+    }
+    return a;
+}
