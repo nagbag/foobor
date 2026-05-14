@@ -7,12 +7,14 @@ SpectrumWidget::SpectrumWidget(QWidget *parent)
     : QWidget(parent)
     , m_left(BANDS, 0.0f),      m_right(BANDS, 0.0f)
     , m_peakLeft(BANDS, 0.0f),  m_peakRight(BANDS, 0.0f)
+    , m_targetLeft(BANDS, 0.0f), m_targetRight(BANDS, 0.0f)
 {
     setAttribute(Qt::WA_TranslucentBackground);
     setStyleSheet("background: transparent;");
 
     connect(&m_decayTimer, &QTimer::timeout, this, &SpectrumWidget::decay);
-    m_decayTimer.start(30); // ~33 fps decay tick
+    int frameRate = 165;
+    m_decayTimer.start(1000 / frameRate);
 }
 
 void SpectrumWidget::setColors(const QColor &barColor, const QColor &peakColor)
@@ -24,25 +26,31 @@ void SpectrumWidget::setColors(const QColor &barColor, const QColor &peakColor)
 
 void SpectrumWidget::onSpectrumReady(QVector<float> left, QVector<float> right)
 {
-    // Smooth rise: only update if new value is higher; decay handles the fall
     for (int i = 0; i < BANDS; ++i) {
-        if (left[i]  > m_left[i])  { m_left[i]  = left[i];  }
-        if (right[i] > m_right[i]) { m_right[i] = right[i]; }
-
+        m_targetLeft[i]  = left[i];
+        m_targetRight[i] = right[i];
         if (left[i]  > m_peakLeft[i])  m_peakLeft[i]  = left[i];
         if (right[i] > m_peakRight[i]) m_peakRight[i] = right[i];
     }
-    update();
 }
-
 void SpectrumWidget::decay()
 {
     bool changed = false;
     for (int i = 0; i < BANDS; ++i) {
-        if (m_left[i]  > 0.0f) { m_left[i]      = std::max(0.0f, m_left[i]      - DECAY_RATE);  changed = true; }
-        if (m_right[i] > 0.0f) { m_right[i]     = std::max(0.0f, m_right[i]     - DECAY_RATE);  changed = true; }
-        if (m_peakLeft[i]  > 0.0f) { m_peakLeft[i]  = std::max(0.0f, m_peakLeft[i]  - PEAK_DECAY); changed = true; }
-        if (m_peakRight[i] > 0.0f) { m_peakRight[i] = std::max(0.0f, m_peakRight[i] - PEAK_DECAY); changed = true; }
+        // Lerp displayed value toward target each frame
+        float newL = m_left[i]  + (m_targetLeft[i]  - m_left[i])  * 0.25f;
+        float newR = m_right[i] + (m_targetRight[i] - m_right[i]) * 0.25f;
+
+        // Also decay the target itself slowly
+        m_targetLeft[i]  = std::max(0.0f, m_targetLeft[i]  - 0.008f);
+        m_targetRight[i] = std::max(0.0f, m_targetRight[i] - 0.008f);
+
+        if (m_peakLeft[i]  > 0.0f) m_peakLeft[i]  = std::max(0.0f, m_peakLeft[i]  - PEAK_DECAY);
+        if (m_peakRight[i] > 0.0f) m_peakRight[i] = std::max(0.0f, m_peakRight[i] - PEAK_DECAY);
+
+        if (newL != m_left[i] || newR != m_right[i]) changed = true;
+        m_left[i]  = newL;
+        m_right[i] = newR;
     }
     if (changed) update();
 }

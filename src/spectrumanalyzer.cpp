@@ -2,6 +2,7 @@
 #include <QAudioFormat>
 #include <QtMath>
 #include <algorithm>
+#include <QDateTime>
 
 SpectrumAnalyzer::SpectrumAnalyzer(QObject *parent)
     : QObject(parent)
@@ -52,45 +53,55 @@ void SpectrumAnalyzer::fft(QVector<float> &re, QVector<float> &im)
 // Map FFT bins logarithmically onto BANDS output bands, return normalised mags
 QVector<float> SpectrumAnalyzer::computeBands(const QVector<float> &samples, int fftSize)
 {
-    // Apply Hann window
     QVector<float> re(fftSize, 0.0f), im(fftSize, 0.0f);
     int copyLen = std::min(samples.size(), fftSize);
     for (int i = 0; i < copyLen; ++i) {
         float w = 0.5f * (1.0f - qCos(2.0f * M_PI * i / (fftSize - 1)));
         re[i] = samples[i] * w;
     }
-
     fft(re, im);
 
-    // Only use first half (positive frequencies)
     int halfSize = fftSize / 2;
 
-    // Logarithmic band mapping: bin 0 maps to ~20 Hz, bin halfSize to Nyquist
-    // We just map log-spaced indices into the FFT bins
+    // Compute magnitude for all bins first
+    QVector<float> mag(halfSize);
+    for (int k = 0; k < halfSize; ++k)
+        mag[k] = qSqrt(re[k]*re[k] + im[k]*im[k]) / (fftSize / 2.0f);
+
+    // Log-spaced bands — but use float bin positions and interpolate
     QVector<float> bands(BANDS, 0.0f);
-    float logMin = qLn(1.0f);
+    float logMin = qLn(2.0f);                          // skip DC bin
     float logMax = qLn(static_cast<float>(halfSize));
 
     for (int b = 0; b < BANDS; ++b) {
         float t0 = static_cast<float>(b)     / BANDS;
         float t1 = static_cast<float>(b + 1) / BANDS;
-        int binLo = static_cast<int>(qExp(logMin + t0 * (logMax - logMin)));
-        int binHi = static_cast<int>(qExp(logMin + t1 * (logMax - logMin)));
-        binLo = qBound(0, binLo, halfSize - 1);
-        binHi = qBound(binLo + 1, binHi, halfSize);
+        float fLo = qExp(logMin + t0 * (logMax - logMin));
+        float fHi = qExp(logMin + t1 * (logMax - logMin));
 
-        float peak = 0.0f;
-        for (int k = binLo; k < binHi; ++k) {
-            float mag = qSqrt(re[k]*re[k] + im[k]*im[k]) / (fftSize / 2.0f);
-            peak = std::max(peak, mag);
+        int binLo = static_cast<int>(fLo);
+        int binHi = static_cast<int>(fHi);
+        binLo = qBound(1, binLo, halfSize - 1);
+        binHi = qBound(binLo, binHi, halfSize - 1);
+
+        if (binLo == binHi) {
+            // Interpolate between adjacent bins for smooth low-freq bands
+            float frac = fLo - binLo;
+            int next = qMin(binLo + 1, halfSize - 1);
+            bands[b] = mag[binLo] * (1.0f - frac) + mag[next] * frac;
+        } else {
+            // Average across the bin range
+            float sum = 0.0f;
+            for (int k = binLo; k <= binHi; ++k)
+                sum += mag[k];
+            bands[b] = sum / (binHi - binLo + 1);
         }
-        bands[b] = peak;
     }
 
-    // Normalise to 0–1 with a mild log scaling for visual punch
+    // dB normalise
     for (int b = 0; b < BANDS; ++b) {
-        float db = 20.0f * qLn(bands[b] + 1e-6f) / qLn(10.0f); // dB
-        bands[b] = qBound(0.0f, (db + 60.0f) / 60.0f, 1.0f);   // –60dB → 0, 0dB → 1
+        float db = 20.0f * qLn(bands[b] + 1e-6f) / qLn(10.0f);
+        bands[b] = qBound(0.0f, (db + 60.0f) / 60.0f, 1.0f);
     }
 
     return bands;
@@ -152,4 +163,9 @@ void SpectrumAnalyzer::onAudioBuffer(const QAudioBuffer &buffer)
     }
 
     emit spectrumReady(computeBands(left, fftSize), computeBands(right, fftSize));
+
+    static qint64 lastTime = 0;
+    qint64 now = QDateTime::currentMSecsSinceEpoch();
+    qDebug() << "Buffer interval:" << (now - lastTime) << "ms";
+    lastTime = now;
 }
