@@ -233,8 +233,14 @@ void MainWindow::setupUi()
     connect(m_artistList,    &QListWidget::currentRowChanged, this, &MainWindow::onArtistSelected);
     connect(m_playlistView,  &QListWidget::itemDoubleClicked, this, &MainWindow::onTrackDoubleClicked);
     connect(m_playPauseButton, &QPushButton::clicked,         this, &MainWindow::onPlayPauseClicked);
-    connect(m_seekBar,   &QSlider::sliderMoved,   this, &MainWindow::onSeekBarMoved);
     connect(m_volumeSlider, &QSlider::valueChanged, this, &MainWindow::onVolumeChanged);
+    connect(m_seekBar, &QSlider::sliderPressed, this, [this]{
+        m_seekBarBeingDragged = true;
+    });
+    connect(m_seekBar, &QSlider::sliderReleased, this, [this]{
+        m_seekBarBeingDragged = false;
+        m_gst->seek(m_seekBar->value());
+    });
 
     // Load theme
     QString themePath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
@@ -380,6 +386,7 @@ void MainWindow::playTrack(const QString &filePath)
 // ---------------------------------------------------------------------------
 void MainWindow::onTrackChanged(int index)
 {
+    if (m_seekBarBeingDragged) return;
     // index is in GstPlayer's flat track list — map back to playlist view row
     int gstIdx = 0;
     for (int i = 0; i < m_playlistView->count(); ++i) {
@@ -436,12 +443,12 @@ void MainWindow::onPositionChanged(qint64 position)
         m_timeLabel->setText(formatMs(position) + " / " + formatMs(m_gst->duration()));
     }
 }
-
+/*
 void MainWindow::onSeekBarMoved(int value)
 {
     m_gst->seek(value);
 }
-
+*/
 void MainWindow::onVolumeChanged(int value)
 {
     m_gst->setVolume(value);

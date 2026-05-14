@@ -39,7 +39,6 @@ private slots:
     void onTrackChanged(int index);
     void onPositionChanged(qint64 ms);
     void onDurationChanged(qint64 ms);
-    void onSeekBarMoved(int value);
     void onVolumeChanged(int value);
 
 private:
