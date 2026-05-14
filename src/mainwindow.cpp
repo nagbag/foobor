@@ -614,6 +614,7 @@ void MainWindow::saveLayout()
     s.setValue("topSplit",         m_topSplit->saveState());
     s.setValue("bottomSplit",      m_bottomSplit->saveState());
     s.setValue("artistAlbumSplit", m_artistAlbumSplit->saveState());
+    s.setValue("volume", m_volumeSlider->value());
 }
 
 void MainWindow::restoreLayout()
@@ -627,6 +628,11 @@ void MainWindow::restoreLayout()
     if (s.contains("topSplit"))         m_topSplit->restoreState(s.value("topSplit").toByteArray());
     if (s.contains("bottomSplit"))      m_bottomSplit->restoreState(s.value("bottomSplit").toByteArray());
     if (s.contains("artistAlbumSplit")) m_artistAlbumSplit->restoreState(s.value("artistAlbumSplit").toByteArray());
+    if (s.contains("volume")) {
+        int vol = s.value("volume").toInt();
+        m_volumeSlider->setValue(vol);
+        m_gst->setVolume(vol);
+    }
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
