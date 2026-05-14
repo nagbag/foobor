@@ -150,21 +150,21 @@ void MainWindow::setupUi()
     rootLayout->addWidget(m_transportFrame);
 
     // ── Main splitter ────────────────────────────────────────────────────────
-    auto *mainSplit = new QSplitter(Qt::Vertical, this);
-    mainSplit->setChildrenCollapsible(false);
+    m_mainSplit = new QSplitter(Qt::Vertical, this);
+    m_mainSplit->setChildrenCollapsible(false);
 
-    auto *topSplit = new QSplitter(Qt::Horizontal, this);
-    topSplit->setChildrenCollapsible(false);
+    m_topSplit = new QSplitter(Qt::Horizontal, this);
+    m_topSplit->setChildrenCollapsible(false);
 
     m_nowPlayingArt   = new ArtWidget(this);
     m_nowPlayingPanel = makePanel("Now Playing", m_nowPlayingArt, this);
-    topSplit->addWidget(m_nowPlayingPanel);
+    m_topSplit->addWidget(m_nowPlayingPanel);
 
-    auto *artistAlbumSplit = new QSplitter(Qt::Horizontal, this);
-    artistAlbumSplit->setChildrenCollapsible(false);
+    m_artistAlbumSplit = new QSplitter(Qt::Horizontal, this);
+    m_artistAlbumSplit->setChildrenCollapsible(false);
     m_artistList  = new QListWidget(this);
     m_artistPanel = makePanel("Album Artists", m_artistList, this);
-    artistAlbumSplit->addWidget(m_artistPanel);
+    m_artistAlbumSplit->addWidget(m_artistPanel);
 
     m_albumScroll = new QScrollArea(this);
     m_albumScroll->setWidgetResizable(true);
@@ -173,39 +173,39 @@ void MainWindow::setupUi()
     m_albumGridLayout->setSpacing(8);
     m_albumScroll->setWidget(m_albumGrid);
     m_albumPanel = makePanel("Albums", m_albumScroll, this);
-    artistAlbumSplit->addWidget(m_albumPanel);
-    artistAlbumSplit->setStretchFactor(0, 1);
-    artistAlbumSplit->setStretchFactor(1, 3);
-    topSplit->addWidget(artistAlbumSplit);
+    m_artistAlbumSplit->addWidget(m_albumPanel);
+    m_artistAlbumSplit->setStretchFactor(0, 1);
+    m_artistAlbumSplit->setStretchFactor(1, 3);
+    m_topSplit->addWidget(m_artistAlbumSplit);
 
     m_spectrumWidget2 = new SpectrumWidget(this);
     m_spectrumPanel   = makePanel("Spectrum", m_spectrumWidget2, this);
-    topSplit->addWidget(m_spectrumPanel);
-    topSplit->setStretchFactor(0, 1);
-    topSplit->setStretchFactor(1, 3);
-    topSplit->setStretchFactor(2, 1);
-    mainSplit->addWidget(topSplit);
+    m_topSplit->addWidget(m_spectrumPanel);
+    m_topSplit->setStretchFactor(0, 1);
+    m_topSplit->setStretchFactor(1, 3);
+    m_topSplit->setStretchFactor(2, 1);
+    m_mainSplit->addWidget(m_topSplit);
 
-    auto *bottomSplit = new QSplitter(Qt::Horizontal, this);
-    bottomSplit->setChildrenCollapsible(false);
+    m_bottomSplit = new QSplitter(Qt::Horizontal, this);
+    m_bottomSplit->setChildrenCollapsible(false);
 
     m_paletteView = new QWidget;
     m_paletteView->setLayout(new QHBoxLayout);
     m_paletteView->layout()->setContentsMargins(4, 4, 4, 4);
     m_paletteView->layout()->setSpacing(4);
     m_palettePanel = makePanel("Palette", m_paletteView, this);
-    bottomSplit->addWidget(m_palettePanel);
+    m_bottomSplit->addWidget(m_palettePanel);
 
     m_playlistView  = new QListWidget(this);
     m_playlistPanel = makePanel("Playlist", m_playlistView, this);
-    bottomSplit->addWidget(m_playlistPanel);
-    bottomSplit->setStretchFactor(0, 1);
-    bottomSplit->setStretchFactor(1, 2);
+    m_bottomSplit->addWidget(m_playlistPanel);
+    m_bottomSplit->setStretchFactor(0, 1);
+    m_bottomSplit->setStretchFactor(1, 2);
 
-    mainSplit->addWidget(bottomSplit);
-    mainSplit->setStretchFactor(0, 1);
-    mainSplit->setStretchFactor(1, 1);
-    rootLayout->addWidget(mainSplit, 1);
+    m_mainSplit->addWidget(m_bottomSplit);
+    m_mainSplit->setStretchFactor(0, 1);
+    m_mainSplit->setStretchFactor(1, 1);
+    rootLayout->addWidget(m_mainSplit, 1);
 
     // Spectrum analyser → widget
     connect(m_spectrumAnalyzer, &SpectrumAnalyzer::spectrumReady,
@@ -247,6 +247,8 @@ void MainWindow::setupUi()
                         + "/theme.json";
     if (QFile::exists(themePath))
         loadTheme(themePath);
+
+    restoreLayout();
 }
 
 // ---------------------------------------------------------------------------
@@ -576,3 +578,31 @@ void MainWindow::showPaletteSwatches(const QHash<QString, QColor> &swatches)
 }
 
 void MainWindow::rebuildGstPlaylist() {}  // unused stub
+void MainWindow::saveLayout()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    s.setValue("geometry",         saveGeometry());
+    s.setValue("m_mainSplit",        m_mainSplit->saveState());
+    s.setValue("topSplit",         m_topSplit->saveState());
+    s.setValue("bottomSplit",      m_bottomSplit->saveState());
+    s.setValue("artistAlbumSplit", m_artistAlbumSplit->saveState());
+}
+
+void MainWindow::restoreLayout()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    if (s.contains("geometry"))
+        restoreGeometry(s.value("geometry").toByteArray());
+    else
+        resize(1400, 900); // sensible default on first run
+    if (s.contains("m_mainSplit"))        m_mainSplit->restoreState(s.value("m_mainSplit").toByteArray());
+    if (s.contains("topSplit"))         m_topSplit->restoreState(s.value("topSplit").toByteArray());
+    if (s.contains("bottomSplit"))      m_bottomSplit->restoreState(s.value("bottomSplit").toByteArray());
+    if (s.contains("artistAlbumSplit")) m_artistAlbumSplit->restoreState(s.value("artistAlbumSplit").toByteArray());
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    saveLayout();
+    QMainWindow::closeEvent(event);
+}

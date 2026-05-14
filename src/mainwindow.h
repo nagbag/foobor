@@ -16,6 +16,9 @@
 #include <QThread>
 #include <QScrollArea>
 #include <QSlider>
+#include <QSettings>
+#include <QCloseEvent>
+#include <QSplitter>
 
 class MainWindow : public QMainWindow
 {
@@ -50,6 +53,12 @@ private:
     void loadTheme(const QString &filePath);
     void extractColorPalette(const QPixmap &pixmap);
     void showPaletteSwatches(const QHash<QString, QColor> &swatches);
+
+    void saveLayout();
+    void restoreLayout();
+    void closeEvent(QCloseEvent *event) override;
+
+
 
     // GStreamer player (replaces QMediaPlayer + QMediaPlaylist)
     GstPlayer        *m_gst             = nullptr;
@@ -96,4 +105,9 @@ private:
     QPushButton *m_scanButton;
     QPushButton *m_refreshButton;
     QLabel      *m_statusLabel;
+
+    QSplitter *m_mainSplit    = nullptr;
+    QSplitter *m_topSplit     = nullptr;
+    QSplitter *m_bottomSplit  = nullptr;
+    QSplitter *m_artistAlbumSplit = nullptr;
 };
