@@ -32,7 +32,7 @@ private slots:
     void onScanClicked();
     void onRefreshClicked();
     void onAlbumClicked();
-    void onAlbumDoubleClicked();
+    void onAlbumDoubleClicked(QPushButton *btn);
     void onTrackDoubleClicked(QListWidgetItem *item);
     void onScanFinished(int added, int updated);
     void onFileScanned(const QString &path);
@@ -59,7 +59,7 @@ private:
     void restoreLayout();
     void closeEvent(QCloseEvent *event) override;
 
-
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
     // GStreamer player (replaces QMediaPlayer + QMediaPlaylist)
     GstPlayer        *m_gst             = nullptr;

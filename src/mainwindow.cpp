@@ -278,8 +278,7 @@ void MainWindow::loadAlbumCovers(int artistId)
         vbox->setContentsMargins(4, 4, 4, 4);
         vbox->setSpacing(4);
 
-        // auto *artButton = new QPushButton(cell);
-        auto *artButton = new DoubleClickButton1(cell);
+        auto *artButton = new QPushButton(cell);
         artButton->setFixedSize(120, 120);
         artButton->setFlat(true);
         if (!album.artPath.isEmpty()) {
@@ -292,8 +291,8 @@ void MainWindow::loadAlbumCovers(int artistId)
             artButton->setText("♪");
         }
         artButton->setProperty("albumId", album.id);
-        QObject::connect(artButton, &DoubleClickButton1::clicked, this, &MainWindow::onAlbumClicked);
-        QObject::connect(artButton, &DoubleClickButton1::doubleClicked, this, &MainWindow::onAlbumDoubleClicked); // this is new
+        artButton->installEventFilter(this);
+        QObject::connect(artButton, &QPushButton::clicked, this, &MainWindow::onAlbumClicked);
 
         auto *titleLabel = new QLabel(album.title, cell);
         titleLabel->setAlignment(Qt::AlignCenter);
@@ -362,11 +361,9 @@ void MainWindow::onAlbumClicked()
     m_gst->setPlaylist(paths);
 }
 
-void MainWindow::onAlbumDoubleClicked() // new function
+void MainWindow::onAlbumDoubleClicked(QPushButton *btn)
 {
-
-    qDebug() << "onAlbumDoubleClicked";
-    int albumId = sender()->property("albumId").toInt();
+    int albumId = btn->property("albumId").toInt();
     Album album = m_db->albumById(albumId);
 
     m_playlistView->clear();
@@ -380,8 +377,8 @@ void MainWindow::onAlbumDoubleClicked() // new function
         paths << t.filePath;
     }
     m_gst->setPlaylist(paths);
-    QString path = paths.at(0);
-    playTrack(path);
+    if (!paths.isEmpty())
+        playTrack(paths.first());
 }
 
 // ---------------------------------------------------------------------------
@@ -531,10 +528,11 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
         return swatchMap.value(swatchName, QColor("#333"));
     };
 
-    QColor elementColor = colorFor("elements");
-    QColor transportBg  = colorFor("transport");
-    QColor seekbarColor = colorFor("seekbar");
-    QColor buttonColor  = colorFor("buttons");
+    QColor elementColor  = colorFor("elements");
+    QColor transportBg   = colorFor("transport");
+    QColor seekbarColor  = colorFor("seekbar");
+    QColor buttonColor   = colorFor("buttons");
+    QColor spectrumColor = colorFor("spectrum");
 
     QString panelStyle = QString(
                              "QFrame { background-color: rgba(0,0,0,0.45); border-radius: 6px; }"
@@ -550,7 +548,7 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     m_palettePanel->setStyleSheet(panelStyle);
     m_playlistPanel->setStyleSheet(panelStyle);
 
-    m_spectrumWidget2->setColors(elementColor, elementColor.lighter(160));
+    m_spectrumWidget2->setColors(spectrumColor, spectrumColor.lighter(160));
 
     m_transportFrame->setStyleSheet(
         QString("QFrame { background-color: %1; border-radius: 4px; }").arg(transportBg.name()));
@@ -635,4 +633,15 @@ void MainWindow::closeEvent(QCloseEvent *event)
 {
     saveLayout();
     QMainWindow::closeEvent(event);
+}
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::MouseButtonDblClick) {
+        QPushButton *btn = qobject_cast<QPushButton *>(watched);
+        if (btn && btn->property("albumId").isValid()) {
+            onAlbumDoubleClicked(btn);
+            return true; // consume the event — prevents the follow-up clicked() signal
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
 }
