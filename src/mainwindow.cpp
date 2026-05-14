@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "colorthief.h"
 #include "palettegenerator.h"
+#include "doubleClick.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -277,7 +278,8 @@ void MainWindow::loadAlbumCovers(int artistId)
         vbox->setContentsMargins(4, 4, 4, 4);
         vbox->setSpacing(4);
 
-        auto *artButton = new QPushButton(cell);
+        // auto *artButton = new QPushButton(cell);
+        auto *artButton = new DoubleClickButton1(cell);
         artButton->setFixedSize(120, 120);
         artButton->setFlat(true);
         if (!album.artPath.isEmpty()) {
@@ -290,7 +292,8 @@ void MainWindow::loadAlbumCovers(int artistId)
             artButton->setText("♪");
         }
         artButton->setProperty("albumId", album.id);
-        connect(artButton, &QPushButton::clicked, this, &MainWindow::onAlbumClicked);
+        QObject::connect(artButton, &DoubleClickButton1::clicked, this, &MainWindow::onAlbumClicked);
+        QObject::connect(artButton, &DoubleClickButton1::doubleClicked, this, &MainWindow::onAlbumDoubleClicked); // this is new
 
         auto *titleLabel = new QLabel(album.title, cell);
         titleLabel->setAlignment(Qt::AlignCenter);
@@ -313,6 +316,7 @@ void MainWindow::loadAlbumCovers(int artistId)
 // ---------------------------------------------------------------------------
 void MainWindow::onArtistSelected(int listRow)
 {
+    qDebug() << "onArtistSelected";
     if (listRow < 0) return;
     int artistId = m_artistList->item(listRow)->data(Qt::UserRole).toInt();
     loadAlbumCovers(artistId);
@@ -341,6 +345,7 @@ void MainWindow::onArtistSelected(int listRow)
 // ---------------------------------------------------------------------------
 void MainWindow::onAlbumClicked()
 {
+    qDebug() << "onAlbumClicked";
     int albumId = sender()->property("albumId").toInt();
     Album album = m_db->albumById(albumId);
 
@@ -357,9 +362,32 @@ void MainWindow::onAlbumClicked()
     m_gst->setPlaylist(paths);
 }
 
+void MainWindow::onAlbumDoubleClicked() // new function
+{
+
+    qDebug() << "onAlbumDoubleClicked";
+    int albumId = sender()->property("albumId").toInt();
+    Album album = m_db->albumById(albumId);
+
+    m_playlistView->clear();
+    QStringList paths;
+    for (const Track &t : m_db->tracksByAlbum(albumId)) {
+        QString dur = QString("%1. %2  [%3]")
+                          .arg(t.trackNumber).arg(t.title).arg(formatMs(t.durationMs));
+        auto *item = new QListWidgetItem(dur, m_playlistView);
+        item->setData(Qt::UserRole,     t.filePath);
+        item->setData(Qt::UserRole + 1, album.artPath);
+        paths << t.filePath;
+    }
+    m_gst->setPlaylist(paths);
+    QString path = paths.at(0);
+    playTrack(path);
+}
+
 // ---------------------------------------------------------------------------
 void MainWindow::onTrackDoubleClicked(QListWidgetItem *item)
 {
+    qDebug() << "onTrackDoubleClicked";
     QString path = item->data(Qt::UserRole).toString();
     if (path.isEmpty()) return;
     m_currentPlaylistRow = m_playlistView->row(item);
@@ -372,6 +400,7 @@ void MainWindow::playTrack(const QString &filePath)
     // Find the index in GstPlayer's playlist and jump to it
     // GstPlayer playlist is built from non-header items only,
     // so we need to count only track items in the playlist view.
+    qDebug() << "playTrack";
     int gstIndex = 0;
     for (int i = 0; i < m_playlistView->count(); ++i) {
         QString p = m_playlistView->item(i)->data(Qt::UserRole).toString();
@@ -389,6 +418,7 @@ void MainWindow::playTrack(const QString &filePath)
 void MainWindow::onTrackChanged(int index)
 {
     if (m_seekBarBeingDragged) return;
+    qDebug() << "onTrackChanged";
     // index is in GstPlayer's flat track list — map back to playlist view row
     int gstIdx = 0;
     for (int i = 0; i < m_playlistView->count(); ++i) {

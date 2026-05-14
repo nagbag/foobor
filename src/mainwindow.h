@@ -32,6 +32,7 @@ private slots:
     void onScanClicked();
     void onRefreshClicked();
     void onAlbumClicked();
+    void onAlbumDoubleClicked();
     void onTrackDoubleClicked(QListWidgetItem *item);
     void onScanFinished(int added, int updated);
     void onFileScanned(const QString &path);
