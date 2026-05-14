@@ -30,6 +30,7 @@ add_executable(musicplayer
     src/doubleClick.h src/doubleClick.cpp
     src/settingsWindow.cpp src/settingsWindow.h
     src/playlistWidget.cpp src/playlistWidget.h
+    src/tagLoader.cpp src/tagLoader.h
 )
 
 target_include_directories(musicplayer PRIVATE

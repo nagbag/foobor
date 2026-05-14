@@ -1,10 +1,11 @@
 #include "playlistWidget.h"
-#include "settingsWindow.h"
+// #include "settingsWindow.h"
 #include <QContextMenuEvent>
 #include <QMenu>
 #include <QAction>
 #include <QHeaderView>
 #include <QSettings>
+#include <QRegularExpression>
 
 PlaylistWidget::PlaylistWidget(QWidget *parent)
     : QTreeWidget(parent)
@@ -167,6 +168,7 @@ void PlaylistWidget::rebuild()
 QString PlaylistWidget::resolveFormat(const QString &fmt, const PlaylistEntry &e) const
 {
     QString out = fmt;
+    // Known tags first
     out.replace("%title%",     e.title);
     out.replace("%artist%",    e.artist);
     out.replace("%album%",     e.album);
@@ -176,6 +178,22 @@ QString PlaylistWidget::resolveFormat(const QString &fmt, const PlaylistEntry &e
     out.replace("%disc%",      e.discNumber > 1  ? QString::number(e.discNumber)  : "");
     out.replace("%duration%",  formatMs(e.durationMs));
     out.replace("%playcount%", QString::number(e.playCount));
+
+    // Any remaining %tag% — look up in extraTags
+    static QRegularExpression re("%([a-z0-9_]+)%");
+    QRegularExpressionMatchIterator it = re.globalMatch(out);
+    // Collect replacements first to avoid iterator invalidation
+    QList<QPair<QString,QString>> replacements;
+    while (it.hasNext()) {
+        QRegularExpressionMatch m = it.next();
+        QString placeholder = m.captured(0);           // e.g. "%composer%"
+        QString key         = m.captured(1).toLower(); // e.g. "composer"
+        QString val         = e.extraTags.value(key, "");
+        replacements.append({placeholder, val});
+    }
+    for (const auto &r : replacements)
+        out.replace(r.first, r.second);
+
     return out;
 }
 
@@ -191,4 +209,40 @@ void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event)
     QAction *settingsAct = menu.addAction("Playlist Settings…");
     connect(settingsAct, &QAction::triggered, this, &PlaylistWidget::settingsRequested);
     menu.exec(event->globalPos());
+}
+void PlaylistWidget::updateEntryTags(int index, QHash<QString,QString> tags)
+{
+    if (index < 0 || index >= m_entries.size()) return;
+    m_entries[index].extraTags = tags;
+
+    // If grouping format uses an extra tag, a full rebuild is needed;
+    // otherwise just refresh the row text.
+    bool groupingUsesExtraTag = false;
+    for (const QString &key : tags.keys()) {
+        if (m_groupingFormat.contains("%" + key + "%")) {
+            groupingUsesExtraTag = true;
+            break;
+        }
+    }
+    if (groupingUsesExtraTag)
+        rebuild();
+    else
+        refreshRow(index);
+}
+
+void PlaylistWidget::refreshRow(int entryIndex)
+{
+    // Find the QTreeWidgetItem for this entry index and update its text
+    for (auto it = m_itemToEntry.begin(); it != m_itemToEntry.end(); ++it) {
+        if (it.value() == entryIndex) {
+            const PlaylistEntry &e = m_entries[entryIndex];
+            QTreeWidgetItem *row = it.key();
+            if (m_colTrackNum >= 0) row->setText(m_colTrackNum, e.trackNumber > 0 ? QString::number(e.trackNumber) : "");
+            if (m_colTitle    >= 0) row->setText(m_colTitle,    e.title);
+            if (m_colArtist   >= 0) row->setText(m_colArtist,   e.artist);
+            if (m_colAlbum    >= 0) row->setText(m_colAlbum,    e.album);
+            if (m_colDuration >= 0) row->setText(m_colDuration, formatMs(e.durationMs));
+            return;
+        }
+    }
 }

@@ -9,6 +9,7 @@
 #include "GStPlayer.h"
 #include "playlistWidget.h"
 #include "settingsWindow.h"
+#include "tagLoader.h"
 
 #include <QMainWindow>
 #include <QListWidget>
@@ -56,6 +57,12 @@ private:
     void loadTheme(const QString &filePath);
     void extractColorPalette(const QPixmap &pixmap);
     void showPaletteSwatches(const QHash<QString, QColor> &swatches);
+
+
+    QThread   *m_tagThread  = nullptr;
+    TagLoader *m_tagLoader  = nullptr;
+
+    void startTagLoading();
 
     void saveLayout();
     void restoreLayout();

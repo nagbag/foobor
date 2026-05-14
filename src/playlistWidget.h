@@ -11,6 +11,8 @@ struct PlaylistEntry {
     QString artist;
     QString album;
     QString genre;
+    QHash<QString, QString> extraTags;
+
     int     trackNumber = 0;
     int     discNumber  = 1;
     int     durationMs  = 0;
@@ -46,6 +48,8 @@ private:
     QString formatMs(int ms) const;
     void contextMenuEvent(QContextMenuEvent *event) override;
 
+    void refreshRow(int entryIndex);
+
     QList<PlaylistEntry>    m_entries;
     // Maps tree item → entry index (for track rows only)
     QHash<QTreeWidgetItem*, int> m_itemToEntry;
@@ -64,4 +68,7 @@ private:
     int m_colArtist   = -1;
     int m_colAlbum    = -1;
     int m_colDuration = -1;
+public slots:
+    void updateEntryTags(int index, QHash<QString,QString> tags);
+
 };

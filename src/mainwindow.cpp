@@ -2,6 +2,7 @@
 #include "colorthief.h"
 #include "palettegenerator.h"
 #include "doubleClick.h"
+#include "tagLoader.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -19,6 +20,7 @@
 #include <QJsonObject>
 #include <QDir>
 #include <QtMath>
+#include <QThread>
 
 static QWidget *makePanel(const QString &title, QWidget *content, QWidget *parent)
 {
@@ -55,18 +57,14 @@ MainWindow::MainWindow(QWidget *parent)
     m_scanner->moveToThread(m_scanThread);
     m_scanThread->start();
 
-    // GStreamer player
     m_gst = new GstPlayer(this);
     m_gst->setVolume(70);
 
-    // Spectrum analyser — receives PCM from GstPlayer
     m_spectrumAnalyzer = new SpectrumAnalyzer(this);
-    connect(m_gst, &GstPlayer::pcmAvailable,
-            m_spectrumAnalyzer,
+    connect(m_gst, &GstPlayer::pcmAvailable, m_spectrumAnalyzer,
             [this](const float *data, int frames, int ch){
                 m_spectrumAnalyzer->onPcmAvailable(data, frames, ch);
-            },
-            Qt::QueuedConnection);
+            }, Qt::QueuedConnection);
 
     connect(m_scanner, &Scanner::scanFinished,  this, &MainWindow::onScanFinished);
     connect(m_scanner, &Scanner::fileScanned,   this, &MainWindow::onFileScanned);
@@ -76,7 +74,17 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_gst,     &GstPlayer::playingChanged,  this,
             [this](bool playing){ m_bgWidget->setPlaying(playing); });
 
-    setupUi();
+    setupUi();  // m_playlistView created here
+
+    m_tagLoader = new TagLoader();
+    m_tagThread = new QThread(this);
+    m_tagLoader->moveToThread(m_tagThread);
+    m_tagThread->start();
+
+    connect(m_tagLoader, &TagLoader::tagsLoaded,
+            m_playlistView, &PlaylistWidget::updateEntryTags,
+            Qt::QueuedConnection);
+
     loadArtists();
 }
 
@@ -85,6 +93,11 @@ MainWindow::~MainWindow()
     m_scanThread->quit();
     m_scanThread->wait();
     delete m_scanner;
+
+    m_tagThread->quit();
+    m_tagThread->wait();
+    delete m_tagLoader;
+
     delete m_db;
 }
 
@@ -350,6 +363,7 @@ void MainWindow::onArtistSelected(int listRow)
     }
     m_playlistView->setEntries(entries);
     m_gst->setPlaylist(m_playlistView->filePaths());
+    startTagLoading();
 }
 
 // ---------------------------------------------------------------------------
@@ -382,6 +396,7 @@ void MainWindow::onAlbumDoubleClicked(QPushButton *btn)
     }
     m_playlistView->setEntries(entries);
     m_gst->setPlaylist(m_playlistView->filePaths());
+    startTagLoading();
     if (!entries.isEmpty())
         playTrack(entries.first().filePath);
 }
@@ -627,4 +642,11 @@ void MainWindow::playTrack(const QString &filePath)
     if (idx < 0) return;
     m_gst->playIndex(idx);
     m_playPauseButton->setText("⏸");
+}
+void MainWindow::startTagLoading()
+{
+    QStringList paths = m_playlistView->filePaths();
+    QMetaObject::invokeMethod(m_tagLoader, [this, paths]{
+        m_tagLoader->load(paths);
+    });
 }
