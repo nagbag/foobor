@@ -25,6 +25,31 @@ PlaylistWidget::PlaylistWidget(QWidget *parent)
                 emit trackDoubleClicked(m_entries[entryIdx].filePath, entryIdx);
             });
 
+    setStyleSheet(
+        "QTreeWidget { "
+        "  background: transparent; "
+        "  color: #e0e0e0; "
+        "  border: none; "
+        "}"
+        "QTreeWidget::item { "
+        "  padding: 2px 0; "
+        "  color: #e0e0e0; "
+        "}"
+        "QTreeWidget::item:selected { "
+        "  background: rgba(255,255,255,0.15); "
+        "  color: #ffffff; "
+        "}"
+        "QTreeWidget::item:hover:!selected { "
+        "  background: rgba(255,255,255,0.07); "
+        "}"
+        "QHeaderView::section { "
+        "  background: rgba(0,0,0,0.4); "
+        "  color: #aaa; "
+        "  border: none; "
+        "  padding: 3px 6px; "
+        "}"
+        );
+
     applySettings();
 }
 
@@ -113,8 +138,11 @@ void PlaylistWidget::rebuild()
             auto *header = new QTreeWidgetItem(this);
             header->setText(0, group);
             header->setFirstColumnSpanned(true);
+            header->setForeground(0, QColor("#ffffff"));
+            header->setBackground(0, QColor(255, 255, 255, 18));
             QFont f = header->font(0);
             f.setBold(true);
+            f.setPointSize(f.pointSize() + 1);
             header->setFont(0, f);
             header->setFlags(Qt::ItemIsEnabled); // not selectable
             header->setForeground(0, QColor("#aaa"));
@@ -132,30 +160,6 @@ void PlaylistWidget::rebuild()
         m_itemToEntry[row] = i;
     }
 
-    setStyleSheet(
-        "QTreeWidget { "
-        "  background: transparent; "
-        "  color: #e0e0e0; "
-        "  border: none; "
-        "}"
-        "QTreeWidget::item { "
-        "  padding: 2px 0; "
-        "  color: #e0e0e0; "
-        "}"
-        "QTreeWidget::item:selected { "
-        "  background: rgba(255,255,255,0.15); "
-        "  color: #ffffff; "
-        "}"
-        "QTreeWidget::item:hover:!selected { "
-        "  background: rgba(255,255,255,0.07); "
-        "}"
-        "QHeaderView::section { "
-        "  background: rgba(0,0,0,0.4); "
-        "  color: #aaa; "
-        "  border: none; "
-        "  padding: 3px 6px; "
-        "}"
-        );
 
     expandAll();
 }
