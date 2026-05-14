@@ -5,6 +5,7 @@
 
 int main(int argc, char *argv[])
 {
+    qputenv("QT_MULTIMEDIA_PREFERRED_PLUGINS", "gstreamer");
     QApplication app(argc, argv);
     app.setOrganizationName("MusicPlayer");
     app.setApplicationName("musicplayer");

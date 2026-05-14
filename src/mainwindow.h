@@ -4,6 +4,9 @@
 #include "scanner.h"
 #include "artwidget.h"
 #include "balatrowidget.h"
+#include "spectrumanalyzer.h"
+#include "spectrumwidget.h"
+
 // in private members:
 
 
@@ -16,7 +19,6 @@
 #include <QScrollArea>
 #include <QSlider>
 #include <QMediaPlayer>
-#include <QAudioOutput>
 
 
 class MainWindow : public QMainWindow
@@ -56,6 +58,10 @@ private:
 
     BalatroBgWidget *m_bgWidget = nullptr;
 
+    SpectrumAnalyzer *m_spectrumAnalyzer = nullptr;
+    SpectrumWidget   *m_spectrumWidget2  = nullptr;   // rename to avoid clash with old QWidget*
+
+
     QWidget *m_artistPanel = nullptr;
     QWidget *m_albumPanel = nullptr;
     QWidget *m_spectrumPanel = nullptr;
@@ -72,7 +78,6 @@ private:
 
     // Playback
     QMediaPlayer  *m_player;
-    QAudioOutput  *m_audioOutput;
     int            m_currentPlaylistRow = -1;
     bool           m_seekBarBeingDragged = false;
 

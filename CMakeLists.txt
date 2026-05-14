@@ -1,13 +1,12 @@
 cmake_minimum_required(VERSION 3.16)
 project(musicplayer VERSION 0.1 LANGUAGES CXX)
-
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets Sql Multimedia OpenGLWidgets OpenGL)
+find_package(Qt5 REQUIRED COMPONENTS Core Widgets Sql Multimedia MultimediaWidgets OpenGL)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(TAGLIB REQUIRED taglib)
 
@@ -29,7 +28,9 @@ add_executable(musicplayer
     src/FastColorThief.cpp
     src/FastColorThief.h
     src/balatrowidget.cpp
-    src/balatrowidget.h   # added directly here
+    src/balatrowidget.h
+    src/spectrumwidget.cpp src/spectrumwidget.h
+    src/spectrumanalyzer.cpp src/spectrumanalyzer.h
 )
 
 target_include_directories(musicplayer PRIVATE
@@ -39,12 +40,12 @@ target_include_directories(musicplayer PRIVATE
 )
 
 target_link_libraries(musicplayer PRIVATE
-    Qt6::Core
-    Qt6::Widgets
-    Qt6::Sql
-    Qt6::Multimedia
-    Qt6::OpenGL
-    Qt6::OpenGLWidgets
+    Qt5::Core
+    Qt5::Widgets
+    Qt5::Sql
+    Qt5::Multimedia
+    Qt5::MultimediaWidgets
+    Qt5::OpenGL
     ${TAGLIB_LIBRARIES}
+    GL
 )
-

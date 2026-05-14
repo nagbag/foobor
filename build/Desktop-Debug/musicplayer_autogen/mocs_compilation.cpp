@@ -3,3 +3,5 @@
 #include "UVLADIE3JM/moc_balatrowidget.cpp"
 #include "UVLADIE3JM/moc_mainwindow.cpp"
 #include "UVLADIE3JM/moc_scanner.cpp"
+#include "UVLADIE3JM/moc_spectrumanalyzer.cpp"
+#include "UVLADIE3JM/moc_spectrumwidget.cpp"

@@ -19,6 +19,7 @@
 #include <QStandardPaths>
 #include <QDir>
 #include <iostream>
+#include <QtMath>
 
 
 static QWidget *makePanel(const QString &title, QWidget *content, QWidget *parent)
@@ -58,9 +59,15 @@ MainWindow::MainWindow(QWidget *parent)
 
     // Set up media player
     m_player      = new QMediaPlayer(this);
-    m_audioOutput = new QAudioOutput(this);
-    m_player->setAudioOutput(m_audioOutput);
-    m_audioOutput->setVolume(0.7f);
+    m_player->setVolume(70);
+
+    m_spectrumAnalyzer = new SpectrumAnalyzer(this);
+    if (!m_spectrumAnalyzer->attachTo(m_player))
+        qWarning() << "QAudioProbe could not attach to QMediaPlayer. "
+                      "Spectrum will be silent. Check GStreamer plugins.";
+    else
+        qWarning() << "QAudioProbe attached OK";
+
 
     connect(m_scanner, &Scanner::scanFinished,  this, &MainWindow::onScanFinished);
     connect(m_scanner, &Scanner::fileScanned,   this, &MainWindow::onFileScanned);
@@ -69,8 +76,8 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_player,  &QMediaPlayer::positionChanged,     this, &MainWindow::onPositionChanged);
 
     // Drive the shader state purely from the player, not the button
-    connect(m_player,  &QMediaPlayer::playbackStateChanged, this,
-            [this](QMediaPlayer::PlaybackState state){
+    connect(m_player, &QMediaPlayer::stateChanged, this,
+            [this](QMediaPlayer::State state){
                 m_bgWidget->setPlaying(state == QMediaPlayer::PlayingState);
             });
 
@@ -174,19 +181,18 @@ void MainWindow::setupUi()
     m_albumGridLayout->setSpacing(8);
     m_albumScroll->setWidget(m_albumGrid);
     m_albumPanel = makePanel("Albums", m_albumScroll, this);
+
     artistAlbumSplit->addWidget(m_albumPanel);
     artistAlbumSplit->setStretchFactor(0, 1);
     artistAlbumSplit->setStretchFactor(1, 3);
     topSplit->addWidget(artistAlbumSplit);
 
-    m_spectrumWidget = new QWidget(this);
-    m_spectrumWidget->setStyleSheet("");
-    auto *specLabel  = new QLabel("Spectrum Visualiser\n(coming soon)", m_spectrumWidget);
-    specLabel->setAlignment(Qt::AlignCenter);
-    specLabel->setStyleSheet("color:#555;");
-    auto *specLayout = new QVBoxLayout(m_spectrumWidget);
-    specLayout->addWidget(specLabel);
-    m_spectrumPanel = makePanel("Spectrum", m_spectrumWidget, this);
+    m_spectrumWidget2 = new SpectrumWidget(this);
+    m_spectrumPanel   = makePanel("Spectrum", m_spectrumWidget2, this);
+
+
+
+
     topSplit->addWidget(m_spectrumPanel);
     topSplit->setStretchFactor(0, 1);
     topSplit->setStretchFactor(1, 3);
@@ -215,6 +221,10 @@ void MainWindow::setupUi()
     mainSplit->setStretchFactor(1, 1);
 
     rootLayout->addWidget(mainSplit, 1);
+
+    connect(m_spectrumAnalyzer, &SpectrumAnalyzer::spectrumReady,
+            m_spectrumWidget2,  &SpectrumWidget::onSpectrumReady);
+
 
     // ── Default panel style (transparent until theme loaded) ────────────────
     QString defaultPanelStyle =
@@ -398,7 +408,7 @@ void MainWindow::onTrackDoubleClicked(QListWidgetItem *item)
 // ---------------------------------------------------------------------------
 void MainWindow::playTrack(const QString &filePath)
 {
-    m_player->setSource(QUrl::fromLocalFile(filePath));
+    m_player->setMedia(QUrl::fromLocalFile(filePath));
     m_player->play();
     m_playPauseButton->setText("⏸");
     m_playlistView->setCurrentRow(m_currentPlaylistRow);
@@ -439,10 +449,10 @@ void MainWindow::playNext()
 // ---------------------------------------------------------------------------
 void MainWindow::onPlayPauseClicked()
 {
-    if (m_player->playbackState() == QMediaPlayer::PlayingState) {
+    if (m_player->state() == QMediaPlayer::PlayingState) {
         m_player->pause();
         m_playPauseButton->setText("▶");
-    } else if (m_player->source().isValid()) {
+    } else if (m_player->currentMedia().isNull() == false) {
         m_player->play();
         m_playPauseButton->setText("⏸");
     } else if (m_playlistView->count() > 0) {
@@ -489,7 +499,7 @@ void MainWindow::onVolumeChanged(int value)
     const float minDB = -60.0f; // minDB is volume (in dB) when slider is 0. If minDB -60, volume = 10^(-60/20) = 0.001.
     float db = minDB * (1.0f - value / 100.0f);          // slider 0 → -60 dB, slider 1000 → 0 dB
     float volume = qPow(10.0f, db / 20.0f);               // convert dB to linear amplitude
-    m_audioOutput->setVolume(volume);
+    m_player->setVolume(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -563,6 +573,8 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     m_spectrumPanel->setStyleSheet(panelStyle);
     m_palettePanel->setStyleSheet(panelStyle);
     m_playlistPanel->setStyleSheet(panelStyle);
+
+    m_spectrumWidget2->setColors(elementColor, elementColor.lighter(160));
 
     m_transportFrame->setStyleSheet(
         QString("QFrame { background-color: %1; border-radius: 4px; }").arg(transportBg.name()));
