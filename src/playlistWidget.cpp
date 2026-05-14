@@ -132,6 +132,31 @@ void PlaylistWidget::rebuild()
         m_itemToEntry[row] = i;
     }
 
+    setStyleSheet(
+        "QTreeWidget { "
+        "  background: transparent; "
+        "  color: #e0e0e0; "
+        "  border: none; "
+        "}"
+        "QTreeWidget::item { "
+        "  padding: 2px 0; "
+        "  color: #e0e0e0; "
+        "}"
+        "QTreeWidget::item:selected { "
+        "  background: rgba(255,255,255,0.15); "
+        "  color: #ffffff; "
+        "}"
+        "QTreeWidget::item:hover:!selected { "
+        "  background: rgba(255,255,255,0.07); "
+        "}"
+        "QHeaderView::section { "
+        "  background: rgba(0,0,0,0.4); "
+        "  color: #aaa; "
+        "  border: none; "
+        "  padding: 3px 6px; "
+        "}"
+        );
+
     expandAll();
 }
 
