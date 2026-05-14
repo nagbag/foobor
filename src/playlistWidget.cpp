@@ -158,6 +158,8 @@ void PlaylistWidget::rebuild()
     if (!state.isEmpty())
         header()->restoreState(state);
 
+    header()->setSectionsMovable(true);
+
     if (m_entries.isEmpty()) return;
 
     QString lastGroup;
