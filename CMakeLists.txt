@@ -6,46 +6,46 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(Qt5 REQUIRED COMPONENTS Core Widgets Sql Multimedia MultimediaWidgets OpenGL)
+find_package(Qt5 REQUIRED COMPONENTS Core Widgets Sql OpenGL)
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(TAGLIB REQUIRED taglib)
+pkg_check_modules(TAGLIB   REQUIRED taglib)
+pkg_check_modules(GST      REQUIRED gstreamer-1.0)
+pkg_check_modules(GST_APP  REQUIRED gstreamer-app-1.0)
+pkg_check_modules(GST_AUD  REQUIRED gstreamer-audio-1.0)
 
 add_executable(musicplayer
     src/main.cpp
-    src/mainwindow.cpp
-    src/mainwindow.h
-    src/database.cpp
-    src/database.h
-    src/scanner.cpp
-    src/scanner.h
-    src/artwidget.cpp
-    src/artwidget.h
-    src/palettegenerator.cpp
-    src/palettegenerator.h
+    src/mainwindow.cpp      src/mainwindow.h
+    src/database.cpp        src/database.h
+    src/scanner.cpp         src/scanner.h
+    src/artwidget.cpp       src/artwidget.h
+    src/palettegenerator.cpp src/palettegenerator.h
     src/colorthief.cpp
-    src/cmap.hpp src/constants.hpp
-    src/VBox.hpp
-    src/FastColorThief.cpp
-    src/FastColorThief.h
-    src/balatrowidget.cpp
-    src/balatrowidget.h
-    src/spectrumwidget.cpp src/spectrumwidget.h
+    src/cmap.hpp src/constants.hpp src/VBox.hpp
+    src/FastColorThief.cpp  src/FastColorThief.h
+    src/balatrowidget.cpp   src/balatrowidget.h
+    src/spectrumwidget.cpp  src/spectrumwidget.h
     src/spectrumanalyzer.cpp src/spectrumanalyzer.h
+    src/GStPlayer.cpp       src/GStPlayer.h
 )
 
 target_include_directories(musicplayer PRIVATE
     src
     colorthief
     ${TAGLIB_INCLUDE_DIRS}
+    ${GST_INCLUDE_DIRS}
+    ${GST_APP_INCLUDE_DIRS}
+    ${GST_AUD_INCLUDE_DIRS}
 )
 
 target_link_libraries(musicplayer PRIVATE
     Qt5::Core
     Qt5::Widgets
     Qt5::Sql
-    Qt5::Multimedia
-    Qt5::MultimediaWidgets
     Qt5::OpenGL
     ${TAGLIB_LIBRARIES}
+    ${GST_LIBRARIES}
+    ${GST_APP_LIBRARIES}
+    ${GST_AUD_LIBRARIES}
     GL
 )

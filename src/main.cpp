@@ -1,20 +1,17 @@
-#include "mainwindow.h"
 #include <QApplication>
-#include <QStandardPaths>
-#include <QDir>
+#include <gst/gst.h>
+#include "mainwindow.h"
 
 int main(int argc, char *argv[])
 {
-    qputenv("QT_MULTIMEDIA_PREFERRED_PLUGINS", "gstreamer");
-    QApplication app(argc, argv);
-    app.setOrganizationName("MusicPlayer");
-    app.setApplicationName("musicplayer");
+    gst_init(&argc, &argv);  // must be before QApplication
+    qputenv("QT_MULTIMEDIA_PREFERRED_PLUGINS", "gstreamer"); // keep for any Qt multimedia remnants
 
-    // Make sure the data directory exists before we try to open the database
-    QDir().mkpath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    QApplication app(argc, argv);
+    QCoreApplication::setOrganizationName("MusicPlayer");
+    QCoreApplication::setApplicationName("musicplayer");
 
     MainWindow w;
     w.show();
-
     return app.exec();
 }

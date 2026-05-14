@@ -1,6 +1,6 @@
 #include "mainwindow.h"
 #include "colorthief.h"
-#include "palettegenerator.h"          // not "colorthief/…"
+#include "palettegenerator.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -16,11 +16,8 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QStandardPaths>
 #include <QDir>
-#include <iostream>
 #include <QtMath>
-
 
 static QWidget *makePanel(const QString &title, QWidget *content, QWidget *parent)
 {
@@ -57,29 +54,26 @@ MainWindow::MainWindow(QWidget *parent)
     m_scanner->moveToThread(m_scanThread);
     m_scanThread->start();
 
-    // Set up media player
-    m_player      = new QMediaPlayer(this);
-    m_player->setVolume(70);
+    // GStreamer player
+    m_gst = new GstPlayer(this);
+    m_gst->setVolume(70);
 
+    // Spectrum analyser — receives PCM from GstPlayer
     m_spectrumAnalyzer = new SpectrumAnalyzer(this);
-    if (!m_spectrumAnalyzer->attachTo(m_player))
-        qWarning() << "QAudioProbe could not attach to QMediaPlayer. "
-                      "Spectrum will be silent. Check GStreamer plugins.";
-    else
-        qWarning() << "QAudioProbe attached OK";
-
+    connect(m_gst, &GstPlayer::pcmAvailable,
+            m_spectrumAnalyzer,
+            [this](const float *data, int frames, int ch){
+                m_spectrumAnalyzer->onPcmAvailable(data, frames, ch);
+            },
+            Qt::QueuedConnection);
 
     connect(m_scanner, &Scanner::scanFinished,  this, &MainWindow::onScanFinished);
     connect(m_scanner, &Scanner::fileScanned,   this, &MainWindow::onFileScanned);
-    connect(m_player,  &QMediaPlayer::mediaStatusChanged,  this, &MainWindow::onMediaStatusChanged);
-    connect(m_player,  &QMediaPlayer::durationChanged,     this, &MainWindow::onDurationChanged);
-    connect(m_player,  &QMediaPlayer::positionChanged,     this, &MainWindow::onPositionChanged);
-
-    // Drive the shader state purely from the player, not the button
-    connect(m_player, &QMediaPlayer::stateChanged, this,
-            [this](QMediaPlayer::State state){
-                m_bgWidget->setPlaying(state == QMediaPlayer::PlayingState);
-            });
+    connect(m_gst,     &GstPlayer::trackChanged,    this, &MainWindow::onTrackChanged);
+    connect(m_gst,     &GstPlayer::positionChanged, this, &MainWindow::onPositionChanged);
+    connect(m_gst,     &GstPlayer::durationChanged, this, &MainWindow::onDurationChanged);
+    connect(m_gst,     &GstPlayer::playingChanged,  this,
+            [this](bool playing){ m_bgWidget->setPlaying(playing); });
 
     setupUi();
     loadArtists();
@@ -110,7 +104,7 @@ void MainWindow::setupUi()
     rootLayout->setContentsMargins(6, 6, 6, 6);
     rootLayout->setSpacing(4);
 
-    // ── Toolbar (scan/refresh) ───────────────────────────────────────────────
+    // ── Toolbar ─────────────────────────────────────────────────────────────
     auto *toolbar   = new QHBoxLayout();
     m_scanButton    = new QPushButton("Scan Library Folder…", this);
     m_refreshButton = new QPushButton("Refresh", this);
@@ -141,26 +135,24 @@ void MainWindow::setupUi()
     m_seekBar->setRange(0, 0);
     m_seekBar->setToolTip("Seek");
 
-    auto *volIcon = new QLabel("🔊", this); // Create a label showing a speaker icon in the UI
-    m_volumeSlider = new QSlider(Qt::Horizontal, this); // Create a horizontal slider widget for volume control
-    m_volumeSlider->setRange(0, 100); // Set slider minimum and maximum values
-    m_volumeSlider->setValue(50); // Set the slider's starting position to 70
-    m_volumeSlider->setFixedWidth(100); // Set the slider width in pixels
-    m_volumeSlider->setToolTip("Volume"); // Show "Volume" text when hovering mouse over slider
+    auto *volIcon  = new QLabel("🔊", this);
+    m_volumeSlider = new QSlider(Qt::Horizontal, this);
+    m_volumeSlider->setRange(0, 100);
+    m_volumeSlider->setValue(70);
+    m_volumeSlider->setFixedWidth(100);
+    m_volumeSlider->setToolTip("Volume");
 
     transport->addWidget(m_playPauseButton);
     transport->addWidget(m_timeLabel);
     transport->addWidget(m_seekBar, 1);
     transport->addWidget(volIcon);
     transport->addWidget(m_volumeSlider);
-
     rootLayout->addWidget(m_transportFrame);
 
-    // ── Main splitter: top | bottom ──────────────────────────────────────────
+    // ── Main splitter ────────────────────────────────────────────────────────
     auto *mainSplit = new QSplitter(Qt::Vertical, this);
     mainSplit->setChildrenCollapsible(false);
 
-    // Top row
     auto *topSplit = new QSplitter(Qt::Horizontal, this);
     topSplit->setChildrenCollapsible(false);
 
@@ -170,7 +162,7 @@ void MainWindow::setupUi()
 
     auto *artistAlbumSplit = new QSplitter(Qt::Horizontal, this);
     artistAlbumSplit->setChildrenCollapsible(false);
-    m_artistList = new QListWidget(this);
+    m_artistList  = new QListWidget(this);
     m_artistPanel = makePanel("Album Artists", m_artistList, this);
     artistAlbumSplit->addWidget(m_artistPanel);
 
@@ -181,7 +173,6 @@ void MainWindow::setupUi()
     m_albumGridLayout->setSpacing(8);
     m_albumScroll->setWidget(m_albumGrid);
     m_albumPanel = makePanel("Albums", m_albumScroll, this);
-
     artistAlbumSplit->addWidget(m_albumPanel);
     artistAlbumSplit->setStretchFactor(0, 1);
     artistAlbumSplit->setStretchFactor(1, 3);
@@ -189,17 +180,12 @@ void MainWindow::setupUi()
 
     m_spectrumWidget2 = new SpectrumWidget(this);
     m_spectrumPanel   = makePanel("Spectrum", m_spectrumWidget2, this);
-
-
-
-
     topSplit->addWidget(m_spectrumPanel);
     topSplit->setStretchFactor(0, 1);
     topSplit->setStretchFactor(1, 3);
     topSplit->setStretchFactor(2, 1);
     mainSplit->addWidget(topSplit);
 
-    // Bottom row
     auto *bottomSplit = new QSplitter(Qt::Horizontal, this);
     bottomSplit->setChildrenCollapsible(false);
 
@@ -210,7 +196,7 @@ void MainWindow::setupUi()
     m_palettePanel = makePanel("Palette", m_paletteView, this);
     bottomSplit->addWidget(m_palettePanel);
 
-    m_playlistView = new QListWidget(this);
+    m_playlistView  = new QListWidget(this);
     m_playlistPanel = makePanel("Playlist", m_playlistView, this);
     bottomSplit->addWidget(m_playlistPanel);
     bottomSplit->setStretchFactor(0, 1);
@@ -219,61 +205,42 @@ void MainWindow::setupUi()
     mainSplit->addWidget(bottomSplit);
     mainSplit->setStretchFactor(0, 1);
     mainSplit->setStretchFactor(1, 1);
-
     rootLayout->addWidget(mainSplit, 1);
 
+    // Spectrum analyser → widget
     connect(m_spectrumAnalyzer, &SpectrumAnalyzer::spectrumReady,
             m_spectrumWidget2,  &SpectrumWidget::onSpectrumReady);
 
-
-    // ── Default panel style (transparent until theme loaded) ────────────────
+    // ── Default transparent panel style ─────────────────────────────────────
     QString defaultPanelStyle =
         "QFrame { background-color: rgba(0,0,0,0.45); border-radius: 6px; }"
         "QLabel { color: #ccc; background: transparent; }"
         "QListWidget { background: transparent; color: #ccc; }"
         "QScrollArea { background: transparent; }";
-
     m_nowPlayingPanel->setStyleSheet(defaultPanelStyle);
     m_artistPanel->setStyleSheet(defaultPanelStyle);
     m_albumPanel->setStyleSheet(defaultPanelStyle);
     m_spectrumPanel->setStyleSheet(defaultPanelStyle);
     m_palettePanel->setStyleSheet(defaultPanelStyle);
     m_playlistPanel->setStyleSheet(defaultPanelStyle);
-
     m_albumScroll->setStyleSheet("background: transparent;");
     m_albumScroll->viewport()->setStyleSheet("background: transparent;");
     m_albumGrid->setStyleSheet("background: transparent;");
 
     // ── Connections ──────────────────────────────────────────────────────────
-    connect(m_scanButton,     &QPushButton::clicked,           this, &MainWindow::onScanClicked);
-    connect(m_refreshButton,  &QPushButton::clicked,           this, &MainWindow::onRefreshClicked);
-    connect(m_artistList,     &QListWidget::currentRowChanged, this, &MainWindow::onArtistSelected);
-    connect(m_playPauseButton,&QPushButton::clicked,           this, &MainWindow::onPlayPauseClicked);
-    connect(m_seekBar,        &QSlider::sliderPressed,         this, [this]{ m_seekBarBeingDragged = true; });
-    connect(m_seekBar,        &QSlider::sliderReleased,        this, [this]{
-        m_seekBarBeingDragged = false;
-        m_player->setPosition(m_seekBar->value());
-    });
-    connect(m_volumeSlider,   &QSlider::valueChanged,          this, &MainWindow::onVolumeChanged);
-    connect(m_playlistView,   &QListWidget::itemDoubleClicked,  this, &MainWindow::onTrackDoubleClicked);
+    connect(m_scanButton,    &QPushButton::clicked,           this, &MainWindow::onScanClicked);
+    connect(m_refreshButton, &QPushButton::clicked,           this, &MainWindow::onRefreshClicked);
+    connect(m_artistList,    &QListWidget::currentRowChanged, this, &MainWindow::onArtistSelected);
+    connect(m_playlistView,  &QListWidget::itemDoubleClicked, this, &MainWindow::onTrackDoubleClicked);
+    connect(m_playPauseButton, &QPushButton::clicked,         this, &MainWindow::onPlayPauseClicked);
+    connect(m_seekBar,   &QSlider::sliderMoved,   this, &MainWindow::onSeekBarMoved);
+    connect(m_volumeSlider, &QSlider::valueChanged, this, &MainWindow::onVolumeChanged);
 
-    // Load theme file (fallback to default if missing)
-    QString themePath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/theme.json";
-    if (QFile::exists(themePath)) {
+    // Load theme
+    QString themePath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                        + "/theme.json";
+    if (QFile::exists(themePath))
         loadTheme(themePath);
-        qDebug() << "Loaded theme from" << themePath;
-    } else {
-        qWarning() << "No theme.json found – using built-in defaults";
-        m_themeMap["background"] = "DarkMuted";
-        m_themeMap["panels"]     = "DarkVibrant";
-        m_themeMap["elements"]   = "LightVibrant";
-        m_themeMap["transport"]  = "DarkVibrant";
-        m_themeMap["seekbar"]    = "Vibrant";
-        m_themeMap["buttons"]    = "LightVibrant";
-    }
-
-    // showMaximized at the end so the window knows its content size
-    showMaximized();
 }
 
 // ---------------------------------------------------------------------------
@@ -284,7 +251,6 @@ void MainWindow::loadArtists()
         auto *item = new QListWidgetItem(a.name, m_artistList);
         item->setData(Qt::UserRole, a.id);
     }
-    m_statusLabel->setText(QString("%1 artists in library").arg(m_artistList->count()));
 }
 
 // ---------------------------------------------------------------------------
@@ -316,7 +282,7 @@ void MainWindow::loadAlbumCovers(int artistId)
             artButton->setText("♪");
         }
         artButton->setProperty("albumId", album.id);
-        connect(artButton, &QPushButton::clicked, this, &MainWindow::onAlbumClicked); // When artButton is clicked, call MainWindow::onAlbumClicked() on this window
+        connect(artButton, &QPushButton::clicked, this, &MainWindow::onAlbumClicked);
 
         auto *titleLabel = new QLabel(album.title, cell);
         titleLabel->setAlignment(Qt::AlignCenter);
@@ -344,63 +310,50 @@ void MainWindow::onArtistSelected(int listRow)
     loadAlbumCovers(artistId);
 
     m_playlistView->clear();
+    QStringList paths;
     for (const Album &album : m_db->albumsByArtist(artistId)) {
         auto *header = new QListWidgetItem(
             "▸ " + album.title + (album.year ? "  (" + QString::number(album.year) + ")" : ""),
             m_playlistView);
         QFont f = header->font(); f.setBold(true); header->setFont(f);
-        header->setData(Qt::UserRole, QString()); // no file path for headers
+        header->setData(Qt::UserRole, QString());
 
         for (const Track &t : m_db->tracksByAlbum(album.id)) {
             QString dur = QString("  %1. %2  [%3]")
                               .arg(t.trackNumber).arg(t.title).arg(formatMs(t.durationMs));
             auto *item = new QListWidgetItem(dur, m_playlistView);
             item->setData(Qt::UserRole,     t.filePath);
-            item->setData(Qt::UserRole + 1, album.artPath); // store art path for palette on play
+            item->setData(Qt::UserRole + 1, album.artPath);
+            paths << t.filePath;
         }
     }
+    m_gst->setPlaylist(paths);
 }
 
 // ---------------------------------------------------------------------------
 void MainWindow::onAlbumClicked()
 {
-    int albumId = sender()->property("albumId").toInt(); // Get albumId property from clicked button
-    Album album = m_db->albumById(albumId); // Fetch album data from database
+    int albumId = sender()->property("albumId").toInt();
+    Album album = m_db->albumById(albumId);
 
-    m_playlistView->clear(); // Remove all existing playlist items
-
-    for (const Track &t : m_db->tracksByAlbum(albumId)) { // Loop through all tracks in album
-
-        QString dur = QString("%1. %2  [%3]") // Create formatted display string
-                          .arg(t.trackNumber) // Insert track number into %1
-                          .arg(t.title) // Insert track title into %2
-                          .arg(formatMs(t.durationMs)); // Insert formatted duration into %3
-
-        auto *item = new QListWidgetItem(dur, m_playlistView); // Create new playlist item
-
-        item->setData(Qt::UserRole,     t.filePath); // Store track file path in hidden item data
-        item->setData(Qt::UserRole + 1, album.artPath); // Store album art path in hidden item data
+    m_playlistView->clear();
+    QStringList paths;
+    for (const Track &t : m_db->tracksByAlbum(albumId)) {
+        QString dur = QString("%1. %2  [%3]")
+                          .arg(t.trackNumber).arg(t.title).arg(formatMs(t.durationMs));
+        auto *item = new QListWidgetItem(dur, m_playlistView);
+        item->setData(Qt::UserRole,     t.filePath);
+        item->setData(Qt::UserRole + 1, album.artPath);
+        paths << t.filePath;
     }
-/*
-    if (!album.artPath.isEmpty()) { // Check if album artwork path exists
-
-        QPixmap px(album.artPath); // Load artwork image into pixmap
-
-        if (!px.isNull()) { // Check image loaded successfully
-
-            m_nowPlayingArt->setPixmap(px); // Display album artwork in UI
-
-            // Only update palette if nothing is currently playing
-            if (m_player->playbackState() != QMediaPlayer::PlayingState) // Check if player is stopped/paused
-                extractColorPalette(px); // Generate UI colours from album art
-        }
-    }*/
+    m_gst->setPlaylist(paths);
 }
+
 // ---------------------------------------------------------------------------
 void MainWindow::onTrackDoubleClicked(QListWidgetItem *item)
 {
     QString path = item->data(Qt::UserRole).toString();
-    if (path.isEmpty()) return; // album header row, ignore
+    if (path.isEmpty()) return;
     m_currentPlaylistRow = m_playlistView->row(item);
     playTrack(path);
 }
@@ -408,55 +361,58 @@ void MainWindow::onTrackDoubleClicked(QListWidgetItem *item)
 // ---------------------------------------------------------------------------
 void MainWindow::playTrack(const QString &filePath)
 {
-    m_player->setMedia(QUrl::fromLocalFile(filePath));
-    m_player->play();
-    m_playPauseButton->setText("⏸");
-    m_playlistView->setCurrentRow(m_currentPlaylistRow);
-
-    // Update art and palette from the playing track's album art
-    QListWidgetItem *item = m_playlistView->item(m_currentPlaylistRow);
-    if (item) {
-        QString artPath = item->data(Qt::UserRole + 1).toString();
-        if (!artPath.isEmpty()) {
-            QPixmap px(artPath);
-            if (!px.isNull()) {
-                m_nowPlayingArt->setPixmap(px);
-                extractColorPalette(px);
-            }
+    // Find the index in GstPlayer's playlist and jump to it
+    // GstPlayer playlist is built from non-header items only,
+    // so we need to count only track items in the playlist view.
+    int gstIndex = 0;
+    for (int i = 0; i < m_playlistView->count(); ++i) {
+        QString p = m_playlistView->item(i)->data(Qt::UserRole).toString();
+        if (p.isEmpty()) continue; // header
+        if (p == filePath) {
+            m_gst->playIndex(gstIndex);
+            m_playPauseButton->setText("⏸");
+            return;
         }
+        ++gstIndex;
     }
 }
 
 // ---------------------------------------------------------------------------
-void MainWindow::playNext()
+void MainWindow::onTrackChanged(int index)
 {
-    int next = m_currentPlaylistRow + 1;
-    while (next < m_playlistView->count()) {
-        QListWidgetItem *item = m_playlistView->item(next);
-        QString path = item->data(Qt::UserRole).toString();
-        if (!path.isEmpty()) {
-            m_currentPlaylistRow = next;
-            playTrack(path);
+    // index is in GstPlayer's flat track list — map back to playlist view row
+    int gstIdx = 0;
+    for (int i = 0; i < m_playlistView->count(); ++i) {
+        QString p = m_playlistView->item(i)->data(Qt::UserRole).toString();
+        if (p.isEmpty()) continue;
+        if (gstIdx == index) {
+            m_currentPlaylistRow = i;
+            m_playlistView->setCurrentRow(i);
+            QString artPath = m_playlistView->item(i)->data(Qt::UserRole + 1).toString();
+            if (!artPath.isEmpty()) {
+                QPixmap px(artPath);
+                if (!px.isNull()) {
+                    m_nowPlayingArt->setPixmap(px);
+                    extractColorPalette(px);
+                }
+            }
             return;
         }
-        ++next;
+        ++gstIdx;
     }
-    // End of playlist
-    m_playPauseButton->setText("▶");
-    m_currentPlaylistRow = -1;
 }
 
 // ---------------------------------------------------------------------------
 void MainWindow::onPlayPauseClicked()
 {
-    if (m_player->state() == QMediaPlayer::PlayingState) {
-        m_player->pause();
+    if (m_gst->isPlaying()) {
+        m_gst->pause();
         m_playPauseButton->setText("▶");
-    } else if (m_player->currentMedia().isNull() == false) {
-        m_player->play();
+    } else if (m_currentPlaylistRow >= 0) {
+        m_gst->play();
         m_playPauseButton->setText("⏸");
-    } else if (m_playlistView->count() > 0) {
-        // Nothing loaded yet — start from first track (skip header items)
+    } else {
+        // Nothing loaded — start from first track
         for (int i = 0; i < m_playlistView->count(); ++i) {
             QString path = m_playlistView->item(i)->data(Qt::UserRole).toString();
             if (!path.isEmpty()) {
@@ -468,12 +424,6 @@ void MainWindow::onPlayPauseClicked()
     }
 }
 
-void MainWindow::onMediaStatusChanged(QMediaPlayer::MediaStatus status)
-{
-    if (status == QMediaPlayer::EndOfMedia)
-        playNext();
-}
-
 void MainWindow::onDurationChanged(qint64 duration)
 {
     m_seekBar->setRange(0, static_cast<int>(duration));
@@ -483,23 +433,18 @@ void MainWindow::onPositionChanged(qint64 position)
 {
     if (!m_seekBarBeingDragged) {
         m_seekBar->setValue(static_cast<int>(position));
-        qint64 duration = m_player->duration();
-        m_timeLabel->setText(formatMs(position) + " / " + formatMs(duration));
+        m_timeLabel->setText(formatMs(position) + " / " + formatMs(m_gst->duration()));
     }
 }
 
 void MainWindow::onSeekBarMoved(int value)
 {
-    m_player->setPosition(value);
+    m_gst->seek(value);
 }
 
 void MainWindow::onVolumeChanged(int value)
 {
-    // m_audioOutput->setVolume(value / 1000.0f);
-    const float minDB = -60.0f; // minDB is volume (in dB) when slider is 0. If minDB -60, volume = 10^(-60/20) = 0.001.
-    float db = minDB * (1.0f - value / 100.0f);          // slider 0 → -60 dB, slider 1000 → 0 dB
-    float volume = qPow(10.0f, db / 20.0f);               // convert dB to linear amplitude
-    m_player->setVolume(value);
+    m_gst->setVolume(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -514,7 +459,6 @@ void MainWindow::onScanClicked()
     QMetaObject::invokeMethod(m_scanner, [this, dir]() {
         m_scanner->scan({dir});
     });
-    // std::cout << dir.toStdString() << std::endl;
 }
 
 void MainWindow::onFileScanned(const QString &path)
@@ -536,18 +480,12 @@ void MainWindow::onRefreshClicked()
     m_statusLabel->setText("Library refreshed.");
 }
 
+// ---------------------------------------------------------------------------
 void MainWindow::extractColorPalette(const QPixmap &pixmap)
 {
     if (pixmap.isNull()) return;
-
     QImage image = pixmap.toImage().convertToFormat(QImage::Format_ARGB32);
-
     QHash<QString, QColor> swatchMap = PaletteGenerator::generateSwatches(image, 12);
-
-    // Debug output
-    qDebug() << "Swatches:";
-    for (auto it = swatchMap.begin(); it != swatchMap.end(); ++it)
-        qDebug().noquote() << " " << it.key() << ":" << it.value().name();
 
     auto colorFor = [&](const QString &uiKey) -> QColor {
         QString swatchName = m_themeMap.value(uiKey, "DarkMuted");
@@ -555,7 +493,6 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     };
 
     QColor elementColor = colorFor("elements");
-    QColor panelColor   = colorFor("panels");
     QColor transportBg  = colorFor("transport");
     QColor seekbarColor = colorFor("seekbar");
     QColor buttonColor  = colorFor("buttons");
@@ -599,26 +536,16 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     m_bgWidget->setColors(
         swatchMap.value("DarkVibrant"),
         swatchMap.value("Vibrant"),
-        swatchMap.value("DarkMuted")
-        );
+        swatchMap.value("DarkMuted"));
 }
 
 void MainWindow::loadTheme(const QString &filePath)
 {
     QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly)) {
-        qWarning() << "Cannot open theme file:" << filePath;
-        return;
-    }
-
+    if (!file.open(QIODevice::ReadOnly)) return;
     QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
     file.close();
-
-    if (!doc.isObject()) {
-        qWarning() << "Invalid theme JSON";
-        return;
-    }
-
+    if (!doc.isObject()) return;
     QJsonObject obj = doc.object();
     m_themeMap.clear();
     for (auto it = obj.begin(); it != obj.end(); ++it)
@@ -640,3 +567,5 @@ void MainWindow::showPaletteSwatches(const QHash<QString, QColor> &swatches)
         m_paletteView->layout()->addWidget(swatch);
     }
 }
+
+void MainWindow::rebuildGstPlaylist() {}  // unused stub
