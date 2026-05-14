@@ -51,18 +51,54 @@ PlaylistWidget::PlaylistWidget(QWidget *parent)
         "}"
         );
 
+    connect(header(), &QHeaderView::sectionMoved,   this, &PlaylistWidget::saveHeaderState);
+    connect(header(), &QHeaderView::sectionResized, this, &PlaylistWidget::saveHeaderState);
+
     applySettings();
 }
 
 void PlaylistWidget::applySettings()
 {
     QSettings s("MusicPlayer", "musicplayer");
-    m_groupingFormat = s.value("playlist/groupingFormat", "%album% (%year%)").toString();
-    m_showTrackNum   = s.value("playlist/col_tracknum", true).toBool();
-    m_showTitle      = s.value("playlist/col_title",    true).toBool();
-    m_showArtist     = s.value("playlist/col_artist",   true).toBool();
-    m_showAlbum      = s.value("playlist/col_album",    true).toBool();
-    m_showDuration   = s.value("playlist/col_duration", true).toBool();
+
+    // Read grouping — use first grouping scheme
+    int grpCount = s.beginReadArray("playlist/groupings");
+    if (grpCount > 0) {
+        s.setArrayIndex(0);
+        m_groupingFormat = s.value("pattern", "%album% (%year%)").toString();
+    } else {
+        m_groupingFormat = "%album% (%year%)";
+    }
+    s.endArray();
+
+    // Read columns
+    m_columns.clear();
+    int colCount = s.beginReadArray("playlist/columns");
+    if (colCount == 0) {
+        s.endArray();
+        // Defaults matching the settings UI defaults
+        m_columns = {
+                     { "#",        "%track%",    Qt::AlignCenter },
+                     { "Title",    "%title%",    Qt::AlignLeft   },
+                     { "Artist",   "%artist%",   Qt::AlignLeft   },
+                     { "Album",    "%album%",    Qt::AlignLeft   },
+                     { "Duration", "%duration%", Qt::AlignLeft   },
+                     };
+    } else {
+        for (int i = 0; i < colCount; ++i) {
+            s.setArrayIndex(i);
+            ColumnDef cd;
+            cd.name    = s.value("name").toString();
+            cd.pattern = s.value("pattern").toString();
+            QString align = s.value("alignment", "Left").toString();
+            if (align == "Center")      cd.alignment = Qt::AlignCenter;
+            else if (align == "Right")  cd.alignment = Qt::AlignRight;
+            else                        cd.alignment = Qt::AlignLeft;
+            m_columns.append(cd);
+        }
+        s.endArray();
+    }
+
     rebuild();
 }
 
@@ -99,36 +135,31 @@ void PlaylistWidget::setCurrentRow(int gstIndex)
 }
 
 // ---------------------------------------------------------------------------
-void PlaylistWidget::updateColumns()
-{
-    // Build column list based on settings
-    QStringList headers;
-    m_colTrackNum = m_colTitle = m_colArtist = m_colAlbum = m_colDuration = -1;
-    int col = 0;
-    if (m_showTrackNum) { m_colTrackNum = col++; headers << "#"; }
-    if (m_showTitle)    { m_colTitle    = col++; headers << "Title"; }
-    if (m_showArtist)   { m_colArtist   = col++; headers << "Artist"; }
-    if (m_showAlbum)    { m_colAlbum    = col++; headers << "Album"; }
-    if (m_showDuration) { m_colDuration = col++; headers << "Duration"; }
 
-    setColumnCount(col);
-    setHeaderLabels(headers);
-
-    if (m_colTrackNum >= 0) header()->setSectionResizeMode(m_colTrackNum, QHeaderView::ResizeToContents);
-    if (m_colTitle    >= 0) header()->setSectionResizeMode(m_colTitle,    QHeaderView::Stretch);
-    if (m_colArtist   >= 0) header()->setSectionResizeMode(m_colArtist,   QHeaderView::ResizeToContents);
-    if (m_colAlbum    >= 0) header()->setSectionResizeMode(m_colAlbum,    QHeaderView::ResizeToContents);
-    if (m_colDuration >= 0) header()->setSectionResizeMode(m_colDuration, QHeaderView::ResizeToContents);
-}
 
 void PlaylistWidget::rebuild()
 {
     clear();
     m_itemToEntry.clear();
-    updateColumns();
+
+    // Build columns from m_columns
+    setColumnCount(m_columns.size());
+    QStringList headers;
+    for (const ColumnDef &cd : m_columns)
+        headers << cd.name;
+    setHeaderLabels(headers);
+
+    for (int i = 0; i < m_columns.size(); ++i)
+        header()->setSectionResizeMode(i, QHeaderView::Interactive);
+
+    // Restore saved header state
+    QSettings s("MusicPlayer", "musicplayer");
+    QByteArray state = s.value("playlist/headerState").toByteArray();
+    if (!state.isEmpty())
+        header()->restoreState(state);
+
     if (m_entries.isEmpty()) return;
 
-    // Group entries by resolved grouping format string
     QString lastGroup;
     for (int i = 0; i < m_entries.size(); ++i) {
         const PlaylistEntry &e = m_entries[i];
@@ -136,30 +167,27 @@ void PlaylistWidget::rebuild()
 
         if (group != lastGroup) {
             lastGroup = group;
-            auto *header = new QTreeWidgetItem(this);
-            header->setText(0, group);
-            header->setFirstColumnSpanned(true);
-            header->setForeground(0, QColor("#ffffff"));
-            header->setBackground(0, QColor(255, 255, 255, 18));
-            QFont f = header->font(0);
+            auto *hdr = new QTreeWidgetItem(this);
+            hdr->setText(0, group);
+            hdr->setFirstColumnSpanned(true);
+            QFont f = hdr->font(0);
             f.setBold(true);
             f.setPointSize(f.pointSize() + 1);
-            header->setFont(0, f);
-            header->setFlags(Qt::ItemIsEnabled); // not selectable
-            header->setForeground(0, QColor("#aaa"));
+            hdr->setFont(0, f);
+            hdr->setFlags(Qt::ItemIsEnabled);
+            hdr->setForeground(0, QColor("#ffffff"));
+            hdr->setBackground(0, QColor(255, 255, 255, 18));
         }
 
         auto *row = new QTreeWidgetItem(this);
-        if (m_colTrackNum >= 0) row->setText(m_colTrackNum, e.trackNumber > 0 ? QString::number(e.trackNumber) : "");
-        if (m_colTitle    >= 0) row->setText(m_colTitle,    e.title);
-        if (m_colArtist   >= 0) row->setText(m_colArtist,   e.artist);
-        if (m_colAlbum    >= 0) row->setText(m_colAlbum,    e.album);
-        if (m_colDuration >= 0) row->setText(m_colDuration, formatMs(e.durationMs));
-        if (m_colTrackNum >= 0) row->setTextAlignment(m_colTrackNum, Qt::AlignRight | Qt::AlignVCenter);
-        if (m_colDuration >= 0) row->setTextAlignment(m_colDuration, Qt::AlignRight | Qt::AlignVCenter);
-
+        for (int col = 0; col < m_columns.size(); ++col) {
+            QString text = resolveFormat(m_columns[col].pattern, e);
+            row->setText(col, text);
+            row->setTextAlignment(col, m_columns[col].alignment | Qt::AlignVCenter);
+        }
         m_itemToEntry[row] = i;
     }
+
 
 
     expandAll();
@@ -232,17 +260,18 @@ void PlaylistWidget::updateEntryTags(int index, QHash<QString,QString> tags)
 
 void PlaylistWidget::refreshRow(int entryIndex)
 {
-    // Find the QTreeWidgetItem for this entry index and update its text
     for (auto it = m_itemToEntry.begin(); it != m_itemToEntry.end(); ++it) {
         if (it.value() == entryIndex) {
             const PlaylistEntry &e = m_entries[entryIndex];
             QTreeWidgetItem *row = it.key();
-            if (m_colTrackNum >= 0) row->setText(m_colTrackNum, e.trackNumber > 0 ? QString::number(e.trackNumber) : "");
-            if (m_colTitle    >= 0) row->setText(m_colTitle,    e.title);
-            if (m_colArtist   >= 0) row->setText(m_colArtist,   e.artist);
-            if (m_colAlbum    >= 0) row->setText(m_colAlbum,    e.album);
-            if (m_colDuration >= 0) row->setText(m_colDuration, formatMs(e.durationMs));
+            for (int col = 0; col < m_columns.size(); ++col)
+                row->setText(col, resolveFormat(m_columns[col].pattern, e));
             return;
         }
     }
+}
+void PlaylistWidget::saveHeaderState()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    s.setValue("playlist/headerState", header()->saveState());
 }

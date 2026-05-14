@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QSettings>
+#include <QTableWidget>
 
 class SettingsWindow : public QDialog
 {
@@ -27,9 +28,6 @@ private:
 
     // Playlist page widgets
     QLineEdit *m_groupingFormat;
-    QCheckBox *m_colTrackNum;
-    QCheckBox *m_colTitle;
-    QCheckBox *m_colArtist;
-    QCheckBox *m_colAlbum;
-    QCheckBox *m_colDuration;
+    QTableWidget *m_columnTable;
+    QTableWidget *m_groupingTable;
 };

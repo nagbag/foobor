@@ -12,7 +12,6 @@ struct PlaylistEntry {
     QString album;
     QString genre;
     QHash<QString, QString> extraTags;
-
     int     trackNumber = 0;
     int     discNumber  = 1;
     int     durationMs  = 0;
@@ -20,55 +19,42 @@ struct PlaylistEntry {
     int     playCount   = 0;
 };
 
+struct ColumnDef {
+    QString name;
+    QString pattern;
+    Qt::Alignment alignment;
+};
+
 class PlaylistWidget : public QTreeWidget
 {
     Q_OBJECT
 public:
     explicit PlaylistWidget(QWidget *parent = nullptr);
-
     void setEntries(const QList<PlaylistEntry> &entries);
-    void applySettings();  // re-reads QSettings and rebuilds
-
-    // Returns file paths in playlist order (headers skipped)
+    void applySettings();
     QStringList filePaths() const;
-
-    // Returns the entry for a given track item, or nullptr
     const PlaylistEntry *entryForItem(QTreeWidgetItem *item) const;
-
     void setCurrentRow(int gstIndex);
 
 signals:
     void trackDoubleClicked(const QString &filePath, int playlistRow);
     void settingsRequested();
 
+public slots:
+    void updateEntryTags(int index, QHash<QString,QString> tags);
+
+private slots:
+    void saveHeaderState();
+
 private:
     void rebuild();
-    void updateColumns();
+    void refreshRow(int entryIndex);
     QString resolveFormat(const QString &fmt, const PlaylistEntry &e) const;
     QString formatMs(int ms) const;
     void contextMenuEvent(QContextMenuEvent *event) override;
 
-    void refreshRow(int entryIndex);
-
-    QList<PlaylistEntry>    m_entries;
-    // Maps tree item → entry index (for track rows only)
+    QList<PlaylistEntry>         m_entries;
     QHash<QTreeWidgetItem*, int> m_itemToEntry;
-
-    // Current settings (read from QSettings)
-    QString m_groupingFormat;
-    bool m_showTrackNum = true;
-    bool m_showTitle    = true;
-    bool m_showArtist   = true;
-    bool m_showAlbum    = true;
-    bool m_showDuration = true;
-
-    // Column indices (-1 = hidden)
-    int m_colTrackNum = -1;
-    int m_colTitle    = -1;
-    int m_colArtist   = -1;
-    int m_colAlbum    = -1;
-    int m_colDuration = -1;
-public slots:
-    void updateEntryTags(int index, QHash<QString,QString> tags);
-
+    QList<ColumnDef>             m_columns;
+    QString                      m_groupingFormat;
 };
