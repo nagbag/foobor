@@ -129,6 +129,9 @@ void MainWindow::setupUi()
     toolbar->addWidget(m_refreshButton);
     toolbar->addWidget(m_statusLabel);
     toolbar->addStretch();
+    auto *settingsBtn = new QPushButton("Settings…", this);
+    toolbar->addWidget(settingsBtn);
+    connect(settingsBtn, &QPushButton::clicked, this, &MainWindow::onSettingsClicked);
     rootLayout->addLayout(toolbar);
 
     // ── Transport bar ────────────────────────────────────────────────────────
@@ -252,13 +255,11 @@ void MainWindow::setupUi()
 
     connect(m_playlistView, &PlaylistWidget::trackDoubleClicked,
             this, &MainWindow::onTrackDoubleClicked);
+
     connect(m_playlistView, &PlaylistWidget::settingsRequested, this, [this]{
-        auto *sw = new SettingsWindow(this);
-        connect(sw, &SettingsWindow::playlistSettingsChanged,
-                m_playlistView, &PlaylistWidget::applySettings);
-        sw->setAttribute(Qt::WA_DeleteOnClose);
-        sw->show();
+        m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
     });
+
 
     connect(m_seekBar, &QSlider::sliderPressed, this, [this]{
         m_seekBarBeingDragged = true;
@@ -268,11 +269,18 @@ void MainWindow::setupUi()
         m_gst->seek(m_seekBar->value());
     });
 
-    // Load theme
-    QString themePath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-                        + "/theme.json";
-    if (QFile::exists(themePath))
-        loadTheme(themePath);
+    m_settingsWindow = new SettingsWindow(this);
+    m_settingsWindow->setAttribute(Qt::WA_DeleteOnClose, false); // reuse, don't destroy
+
+    connect(m_settingsWindow, &SettingsWindow::playlistSettingsChanged,
+            m_playlistView, &PlaylistWidget::applySettings);
+
+    connect(m_settingsWindow, &SettingsWindow::colourSettingsChanged,
+            this, [this]{
+                if (!m_currentArtPixmap.isNull())
+                    extractColorPalette(m_currentArtPixmap);
+    });
+
 
     restoreLayout();
 }
@@ -505,14 +513,17 @@ void MainWindow::onRefreshClicked()
 // ---------------------------------------------------------------------------
 void MainWindow::extractColorPalette(const QPixmap &pixmap)
 {
+    m_currentArtPixmap = pixmap;
+
     if (pixmap.isNull()) return;
     QImage image = pixmap.toImage().convertToFormat(QImage::Format_ARGB32);
     QHash<QString, QColor> swatchMap = PaletteGenerator::generateSwatches(image, 12);
 
+    QHash<QString, QString> themeMap = SettingsWindow::loadThemeMap();
     auto colorFor = [&](const QString &uiKey) -> QColor {
-        QString swatchName = m_themeMap.value(uiKey, "DarkMuted");
-        return swatchMap.value(swatchName, QColor("#333"));
+        return swatchMap.value(themeMap.value(uiKey, "DarkMuted"), QColor("#333"));
     };
+
 
     QColor elementColor  = colorFor("elements");
     QColor transportBg   = colorFor("transport");
@@ -556,23 +567,12 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
 
     showPaletteSwatches(swatchMap);
 
+    m_settingsWindow->updateSwatches(swatchMap);
+
     m_bgWidget->setColors(
         swatchMap.value("DarkVibrant"),
         swatchMap.value("Vibrant"),
         swatchMap.value("DarkMuted"));
-}
-
-void MainWindow::loadTheme(const QString &filePath)
-{
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly)) return;
-    QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    file.close();
-    if (!doc.isObject()) return;
-    QJsonObject obj = doc.object();
-    m_themeMap.clear();
-    for (auto it = obj.begin(); it != obj.end(); ++it)
-        m_themeMap.insert(it.key(), it.value().toString());
 }
 
 void MainWindow::showPaletteSwatches(const QHash<QString, QColor> &swatches)
@@ -652,3 +652,8 @@ void MainWindow::startTagLoading()
         m_tagLoader->load(paths);
     });
 }
+void MainWindow::onSettingsClicked()
+{
+    m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
+}
+

@@ -54,9 +54,13 @@ private:
     void loadAlbumCovers(int artistId);
     void playTrack(const QString &filePath);
     void rebuildGstPlaylist();
-    void loadTheme(const QString &filePath);
     void extractColorPalette(const QPixmap &pixmap);
     void showPaletteSwatches(const QHash<QString, QColor> &swatches);
+
+    SettingsWindow *m_settingsWindow = nullptr; // new
+    QPixmap         m_currentArtPixmap; // new
+
+    void onSettingsClicked();
 
 
     QThread   *m_tagThread  = nullptr;
@@ -80,7 +84,6 @@ private:
     QWidget     *m_albumPanel    = nullptr;
     QWidget     *m_spectrumPanel = nullptr;
     QWidget     *m_playlistPanel = nullptr;
-    QHash<QString, QString> m_themeMap;
     QScrollArea *m_albumScroll   = nullptr;
 
     // Core
