@@ -4,6 +4,8 @@
 #include <QTreeWidgetItem>
 #include <QSettings>
 
+#include "titleformat.h"
+
 struct PlaylistEntry {
     QString filePath;
     QString artPath;
@@ -50,7 +52,6 @@ private:
     void rebuild();
     void refreshRow(int entryIndex);
     QString resolveFormat(const QString &fmt, const PlaylistEntry &e) const;
-    QString formatMs(int ms) const;
     void contextMenuEvent(QContextMenuEvent *event) override;
 
     QList<PlaylistEntry>         m_entries;

@@ -197,41 +197,10 @@ void PlaylistWidget::rebuild()
 
 QString PlaylistWidget::resolveFormat(const QString &fmt, const PlaylistEntry &e) const
 {
-    QString out = fmt;
-    // Known tags first
-    out.replace("%title%",     e.title);
-    out.replace("%artist%",    e.artist);
-    out.replace("%album%",     e.album);
-    out.replace("%year%",      e.year > 0 ? QString::number(e.year) : "");
-    out.replace("%genre%",     e.genre);
-    out.replace("%track%",     e.trackNumber > 0 ? QString::number(e.trackNumber) : "");
-    out.replace("%disc%",      e.discNumber > 1  ? QString::number(e.discNumber)  : "");
-    out.replace("%duration%",  formatMs(e.durationMs));
-    out.replace("%playcount%", QString::number(e.playCount));
-
-    // Any remaining %tag% — look up in extraTags
-    static QRegularExpression re("%([a-z0-9_]+)%");
-    QRegularExpressionMatchIterator it = re.globalMatch(out);
-    // Collect replacements first to avoid iterator invalidation
-    QList<QPair<QString,QString>> replacements;
-    while (it.hasNext()) {
-        QRegularExpressionMatch m = it.next();
-        QString placeholder = m.captured(0);           // e.g. "%composer%"
-        QString key         = m.captured(1).toLower(); // e.g. "composer"
-        QString val         = e.extraTags.value(key, "");
-        replacements.append({placeholder, val});
-    }
-    for (const auto &r : replacements)
-        out.replace(r.first, r.second);
-
-    return out;
+    TitleFormatTrack t = TitleFormatTrack::fromEntry(e);
+    return TitleFormatter::evaluate(fmt, t);
 }
 
-QString PlaylistWidget::formatMs(int ms) const
-{
-    int secs = ms / 1000;
-    return QString("%1:%2").arg(secs / 60).arg(secs % 60, 2, 10, QChar('0'));
-}
 
 void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event)
 {
