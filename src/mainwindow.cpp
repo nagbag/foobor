@@ -1,7 +1,7 @@
 #include "mainwindow.h"
-#include "colorthief.h"
+//#include "colorthief.h"
 #include "palettegenerator.h"
-#include "doubleClick.h"
+//#include "doubleClick.h"
 #include "tagLoader.h"
 
 #include <QVBoxLayout>
@@ -21,6 +21,8 @@
 #include <QDir>
 #include <QtMath>
 #include <QThread>
+
+// test commit
 
 static QWidget *makePanel(const QString &title, QWidget *content, QWidget *parent)
 {
