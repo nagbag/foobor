@@ -259,6 +259,7 @@ QString TitleFormatter::callFunc(const QString &name, const QStringList &a,
     if (name == "progress2")   return fnProgress(a);
 
     // Field existence check
+    if (name == "meta_test")  return (!a.isEmpty() && !track.fields.value(a[0].toLower()).isEmpty()) ? "1" : "";
     if (name == "if_defined") {
         if (a.size() < 2) return "";
         return !a[0].isEmpty() ? a[1] : (a.size()>=3 ? a[2] : "");

@@ -92,11 +92,15 @@ void SettingsWindow::buildPlaylistPage()
 
     vbox->addStretch();
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, this, [this]{
         saveSettings();
         emit playlistSettingsChanged();
         accept();
+    });
+    connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this]{
+        saveSettings();
+        emit playlistSettingsChanged();
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     vbox->addWidget(buttons);
