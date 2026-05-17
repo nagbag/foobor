@@ -191,8 +191,8 @@ void SpectrumWidget::paintEvent(QPaintEvent *)
         for (int i = 0; i < m_bandCount; ++i) {
             int band = mirrorX ? (m_bandCount - 1 - i) : i;
 
-            float mag  = mags[band];
-            float peak = peaks[band];
+            float mag  = mags[band]  * m_amplitudeScale;
+            float peak = peaks[band]  * m_amplitudeScale;
 
             float x = i * (barW + m_barGapPx);
             if (mirrorX)

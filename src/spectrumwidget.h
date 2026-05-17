@@ -28,6 +28,7 @@ public:
     void setFrameRate(int hz);
     void setFreqDecayScaleEnabled(bool enabled);
     void setFreqDecayScale(float scale);  // bass multiplier (1.0 = flat, >1 = bass falls faster)
+    void setAmplitudeScale(float scale) { m_amplitudeScale = scale; update(); }
 
     // Getters (for populating settings UI)
     int   bandCount()             const { return m_bandCount; }
@@ -45,6 +46,8 @@ public:
     bool  showPeaks()             const { return m_showPeaks; }
     bool  freqDecayScaleEnabled() const { return m_freqDecayScaleEnabled; }
     float freqDecayScale()        const { return m_freqDecayScale; }
+    float amplitudeScale()        const { return m_amplitudeScale; }
+
 
     void saveSettings() const;
     void loadSettings();
@@ -75,6 +78,7 @@ private:
     int   m_frameRate           = 165;
     bool  m_freqDecayScaleEnabled = false;
     float m_freqDecayScale        = 3.0f;  // bass decay multiplier
+    float m_amplitudeScale = 1.0f;
 
     QVector<float> m_left,       m_right;
     QVector<float> m_peakLeft,   m_peakRight;

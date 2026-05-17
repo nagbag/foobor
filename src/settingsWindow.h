@@ -84,6 +84,7 @@ private:
     QDoubleSpinBox *m_spFreqDecayScale        = nullptr;
 
     SpectrumWidget *m_spectrumWidget = nullptr;
+    QDoubleSpinBox *m_spAmplitudeScale = nullptr;
 
     static const QStringList k_swatchNames;
 };

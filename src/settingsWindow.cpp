@@ -331,6 +331,12 @@ void SettingsWindow::buildSpectrumPage()
     m_spBarGapPx->setSuffix(" px");
     barsForm->addRow("Gap between bars:", m_spBarGapPx);
 
+    m_spAmplitudeScale = new QDoubleSpinBox;
+    m_spAmplitudeScale->setRange(0.1, 5.0);
+    m_spAmplitudeScale->setSingleStep(0.1);
+    m_spAmplitudeScale->setDecimals(2);
+    barsForm->addRow("Amplitude scale:", m_spAmplitudeScale);
+
     vbox->addWidget(barsGroup);
 
     // ── Motion ───────────────────────────────────────────────────────────────
@@ -449,6 +455,7 @@ void SettingsWindow::buildSpectrumPage()
         m_spShowPeaks->setChecked(false);
         m_spFreqDecayScaleEnabled->setChecked(false);
         m_spFreqDecayScale->setValue(3.0);
+        m_spAmplitudeScale->setValue(1.0);
         m_spPeakDecayRate->setValue(0.008);
         m_spPeakDotHeightPx->setValue(2);
         m_spPeakDotOffsetPx->setValue(2.0);
@@ -484,6 +491,7 @@ void SettingsWindow::loadSpectrumSettings()
     m_spGradientMidPoint->setValue(m_spectrumWidget->gradientMidPoint());
     m_spGradientMidLighter->setValue(m_spectrumWidget->gradientMidLighter());
     m_spGradientTopLighter->setValue(m_spectrumWidget->gradientTopLighter());
+    m_spAmplitudeScale->setValue(m_spectrumWidget->amplitudeScale());
 }
 
 void SettingsWindow::applySpectrumSettings()
@@ -504,6 +512,7 @@ void SettingsWindow::applySpectrumSettings()
     m_spectrumWidget->setGradientMidPoint(m_spGradientMidPoint->value());
     m_spectrumWidget->setGradientMidLighter(m_spGradientMidLighter->value());
     m_spectrumWidget->setGradientTopLighter(m_spGradientTopLighter->value());
+    m_spectrumWidget->setAmplitudeScale(m_spAmplitudeScale->value());
     m_spectrumWidget->saveSettings();
 }
 
