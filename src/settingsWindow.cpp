@@ -366,6 +366,17 @@ void SettingsWindow::buildSpectrumPage()
     m_spShowPeaks = new QCheckBox("Show peak dots");
     peakForm->addRow(m_spShowPeaks);
 
+    m_spFreqDecayScaleEnabled = new QCheckBox("Scale decay by frequency");
+    m_spFreqDecayScaleEnabled->setToolTip("Bass bands decay faster, treble bands decay slower");
+    peakForm->addRow(m_spFreqDecayScaleEnabled);
+
+    m_spFreqDecayScale = new QDoubleSpinBox;
+    m_spFreqDecayScale->setRange(1.0, 20.0);
+    m_spFreqDecayScale->setSingleStep(0.5);
+    m_spFreqDecayScale->setDecimals(1);
+    m_spFreqDecayScale->setToolTip("How much faster bass decays vs treble (1.0 = no difference)");
+    peakForm->addRow("Bass decay multiplier:", m_spFreqDecayScale);
+
     m_spPeakDecayRate = new QDoubleSpinBox;
     m_spPeakDecayRate->setRange(0.001, 0.5);
     m_spPeakDecayRate->setSingleStep(0.001);
@@ -436,6 +447,8 @@ void SettingsWindow::buildSpectrumPage()
         m_spTargetDecayRate->setValue(0.008);
         m_spFrameRate->setValue(165);
         m_spShowPeaks->setChecked(false);
+        m_spFreqDecayScaleEnabled->setChecked(false);
+        m_spFreqDecayScale->setValue(3.0);
         m_spPeakDecayRate->setValue(0.008);
         m_spPeakDotHeightPx->setValue(2);
         m_spPeakDotOffsetPx->setValue(2.0);
@@ -462,6 +475,8 @@ void SettingsWindow::loadSpectrumSettings()
     m_spTargetDecayRate->setValue(m_spectrumWidget->targetDecayRate());
     m_spFrameRate->setValue(m_spectrumWidget->frameRate());
     m_spShowPeaks->setChecked(m_spectrumWidget->showPeaks());
+    m_spFreqDecayScaleEnabled->setChecked(m_spectrumWidget->freqDecayScaleEnabled());
+    m_spFreqDecayScale->setValue(m_spectrumWidget->freqDecayScale());
     m_spPeakDecayRate->setValue(m_spectrumWidget->peakDecayRate());
     m_spPeakDotHeightPx->setValue(m_spectrumWidget->peakDotHeightPx());
     m_spPeakDotOffsetPx->setValue(m_spectrumWidget->peakDotOffsetPx());
@@ -480,6 +495,8 @@ void SettingsWindow::applySpectrumSettings()
     m_spectrumWidget->setTargetDecayRate(m_spTargetDecayRate->value());
     m_spectrumWidget->setFrameRate(m_spFrameRate->value());
     m_spectrumWidget->setShowPeaks(m_spShowPeaks->isChecked());
+    m_spectrumWidget->setFreqDecayScaleEnabled(m_spFreqDecayScaleEnabled->isChecked());
+    m_spectrumWidget->setFreqDecayScale(m_spFreqDecayScale->value());
     m_spectrumWidget->setPeakDecayRate(m_spPeakDecayRate->value());
     m_spectrumWidget->setPeakDotHeightPx(m_spPeakDotHeightPx->value());
     m_spectrumWidget->setPeakDotOffsetPx(m_spPeakDotOffsetPx->value());

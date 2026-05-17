@@ -71,6 +71,9 @@ void SpectrumWidget::setFrameRate(int hz)
     m_decayTimer.setInterval(1000 / hz);
 }
 
+void SpectrumWidget::setFreqDecayScaleEnabled(bool enabled) { m_freqDecayScaleEnabled = enabled; }
+void SpectrumWidget::setFreqDecayScale(float scale)         { m_freqDecayScale        = scale;   }
+
 // ---------------------------------------------------------------------------
 // Persistence
 // ---------------------------------------------------------------------------
@@ -92,6 +95,8 @@ void SpectrumWidget::saveSettings() const
     s.setValue("gradientTopLighter", m_gradientTopLighter);
     s.setValue("frameRate",          m_frameRate);
     s.setValue("showPeaks",          m_showPeaks);
+    s.setValue("freqDecayScaleEnabled", m_freqDecayScaleEnabled);
+    s.setValue("freqDecayScale",        m_freqDecayScale);
     s.endGroup();
 }
 
@@ -112,6 +117,8 @@ void SpectrumWidget::loadSettings()
     m_gradientTopLighter = s.value("gradientTopLighter", m_gradientTopLighter).toInt();
     m_frameRate          = s.value("frameRate",          m_frameRate).toInt();
     m_showPeaks          = s.value("showPeaks",          m_showPeaks).toBool();
+    m_freqDecayScaleEnabled = s.value("freqDecayScaleEnabled", m_freqDecayScaleEnabled).toBool();
+    m_freqDecayScale        = s.value("freqDecayScale",        m_freqDecayScale).toFloat();
     s.endGroup();
 }
 
@@ -133,14 +140,22 @@ void SpectrumWidget::decay()
 {
     bool changed = false;
     for (int i = 0; i < m_bandCount; ++i) {
+        // Frequency-scaled decay: bass (i=0) decays faster, treble (i=max) decays at base rate
+        float t            = static_cast<float>(i) / (m_bandCount - 1);  // 0=bass, 1=treble
+        float bandMult     = m_freqDecayScaleEnabled
+                             ? (m_freqDecayScale * (1.0f - t) + 1.0f * t)
+                             : 1.0f;
+        float bandDecay    = m_targetDecayRate * bandMult;
+        float bandPeakDecay = m_peakDecayRate  * bandMult;
+
         float newL = m_left[i]  + (m_targetLeft[i]  - m_left[i])  * m_barLerpSpeed;
         float newR = m_right[i] + (m_targetRight[i] - m_right[i]) * m_barLerpSpeed;
 
-        m_targetLeft[i]  = std::max(0.0f, m_targetLeft[i]  - m_targetDecayRate);
-        m_targetRight[i] = std::max(0.0f, m_targetRight[i] - m_targetDecayRate);
+        m_targetLeft[i]  = std::max(0.0f, m_targetLeft[i]  - bandDecay);
+        m_targetRight[i] = std::max(0.0f, m_targetRight[i] - bandDecay);
 
-        if (m_peakLeft[i]  > 0.0f) m_peakLeft[i]  = std::max(0.0f, m_peakLeft[i]  - m_peakDecayRate);
-        if (m_peakRight[i] > 0.0f) m_peakRight[i] = std::max(0.0f, m_peakRight[i] - m_peakDecayRate);
+        if (m_peakLeft[i]  > 0.0f) m_peakLeft[i]  = std::max(0.0f, m_peakLeft[i]  - bandPeakDecay);
+        if (m_peakRight[i] > 0.0f) m_peakRight[i] = std::max(0.0f, m_peakRight[i] - bandPeakDecay);
 
         if (newL != m_left[i] || newR != m_right[i]) changed = true;
         m_left[i]  = newL;

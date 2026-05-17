@@ -26,21 +26,25 @@ public:
     void setGradientMidLighter(int val);
     void setGradientTopLighter(int val);
     void setFrameRate(int hz);
+    void setFreqDecayScaleEnabled(bool enabled);
+    void setFreqDecayScale(float scale);  // bass multiplier (1.0 = flat, >1 = bass falls faster)
 
     // Getters (for populating settings UI)
-    int   bandCount()          const { return m_bandCount; }
-    int   barGapPx()           const { return m_barGapPx; }
-    int   peakDotHeightPx()    const { return m_peakDotHeightPx; }
-    float peakDotMinMag()      const { return m_peakDotMinMag; }
-    float peakDotOffsetPx()    const { return m_peakDotOffsetPx; }
-    float barLerpSpeed()       const { return m_barLerpSpeed; }
-    float targetDecayRate()    const { return m_targetDecayRate; }
-    float peakDecayRate()      const { return m_peakDecayRate; }
-    float gradientMidPoint()   const { return m_gradientMidPoint; }
-    int   gradientMidLighter() const { return m_gradientMidLighter; }
-    int   gradientTopLighter() const { return m_gradientTopLighter; }
-    int   frameRate()          const { return m_frameRate; }
-    bool  showPeaks()          const { return m_showPeaks; }
+    int   bandCount()             const { return m_bandCount; }
+    int   barGapPx()              const { return m_barGapPx; }
+    int   peakDotHeightPx()       const { return m_peakDotHeightPx; }
+    float peakDotMinMag()         const { return m_peakDotMinMag; }
+    float peakDotOffsetPx()       const { return m_peakDotOffsetPx; }
+    float barLerpSpeed()          const { return m_barLerpSpeed; }
+    float targetDecayRate()       const { return m_targetDecayRate; }
+    float peakDecayRate()         const { return m_peakDecayRate; }
+    float gradientMidPoint()      const { return m_gradientMidPoint; }
+    int   gradientMidLighter()    const { return m_gradientMidLighter; }
+    int   gradientTopLighter()    const { return m_gradientTopLighter; }
+    int   frameRate()             const { return m_frameRate; }
+    bool  showPeaks()             const { return m_showPeaks; }
+    bool  freqDecayScaleEnabled() const { return m_freqDecayScaleEnabled; }
+    float freqDecayScale()        const { return m_freqDecayScale; }
 
     void saveSettings() const;
     void loadSettings();
@@ -69,6 +73,8 @@ private:
     int   m_gradientMidLighter  = 130;
     int   m_gradientTopLighter  = 180;
     int   m_frameRate           = 165;
+    bool  m_freqDecayScaleEnabled = false;
+    float m_freqDecayScale        = 3.0f;  // bass decay multiplier
 
     QVector<float> m_left,       m_right;
     QVector<float> m_peakLeft,   m_peakRight;

@@ -80,6 +80,8 @@ private:
     QSpinBox       *m_spGradientTopLighter = nullptr;
     QSpinBox       *m_spFrameRate          = nullptr;
     QCheckBox      *m_spShowPeaks          = nullptr;
+    QCheckBox      *m_spFreqDecayScaleEnabled = nullptr;
+    QDoubleSpinBox *m_spFreqDecayScale        = nullptr;
 
     SpectrumWidget *m_spectrumWidget = nullptr;
 
