@@ -2,6 +2,7 @@
 #include "UVLADIE3JM/moc_GStPlayer.cpp"
 #include "UVLADIE3JM/moc_artwidget.cpp"
 #include "UVLADIE3JM/moc_balatrowidget.cpp"
+#include "UVLADIE3JM/moc_coverloader.cpp"
 #include "UVLADIE3JM/moc_doubleClick.cpp"
 #include "UVLADIE3JM/moc_mainwindow.cpp"
 #include "UVLADIE3JM/moc_playlistWidget.cpp"

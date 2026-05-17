@@ -83,6 +83,13 @@ MainWindow::MainWindow(QWidget *parent)
     m_tagLoader->moveToThread(m_tagThread);
     m_tagThread->start();
 
+    m_coverLoader = new CoverLoader();
+    m_coverThread = new QThread(this);
+    m_coverLoader->moveToThread(m_coverThread);
+    m_coverThread->start();
+    connect(m_coverLoader, &CoverLoader::coverReady,
+            this, &MainWindow::onCoverReady, Qt::QueuedConnection);
+
     connect(m_tagLoader, &TagLoader::tagsLoaded,
             m_playlistView, &PlaylistWidget::updateEntryTags,
             Qt::QueuedConnection);
@@ -99,6 +106,10 @@ MainWindow::~MainWindow()
     m_tagThread->quit();
     m_tagThread->wait();
     delete m_tagLoader;
+
+    m_coverThread->quit();
+    m_coverThread->wait();
+    delete m_coverLoader;
 
     delete m_db;
 }
@@ -296,15 +307,18 @@ void MainWindow::loadArtists()
 }
 
 // ---------------------------------------------------------------------------
-void MainWindow::loadAlbumCovers(int artistId, const QList<Album> &albums)
+void MainWindow::loadAlbumCovers(const QList<Album> &albums)
 {
     while (QLayoutItem *item = m_albumGridLayout->takeAt(0)) {
         delete item->widget();
         delete item;
     }
+    m_albumButtons.clear();
 
     const int cols = 4;
     int row = 0, col = 0;
+    QList<QPair<int, QString>> toLoad;
+
     for (const Album &album : albums) {
         auto *cell = new QWidget(m_albumGrid);
         auto *vbox = new QVBoxLayout(cell);
@@ -314,18 +328,14 @@ void MainWindow::loadAlbumCovers(int artistId, const QList<Album> &albums)
         auto *artButton = new QPushButton(cell);
         artButton->setFixedSize(120, 120);
         artButton->setFlat(true);
-        if (!album.artPath.isEmpty()) {
-            QPixmap px(album.artPath);
-            if (!px.isNull()) {
-                artButton->setIcon(QIcon(px.scaled(120, 120, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
-                artButton->setIconSize(QSize(120, 120));
-            }
-        } else {
-            artButton->setText("♪");
-        }
+        artButton->setText("♪");  // placeholder until cover loads
         artButton->setProperty("albumId", album.id);
         artButton->installEventFilter(this);
         QObject::connect(artButton, &QPushButton::clicked, this, &MainWindow::onAlbumClicked);
+        m_albumButtons[album.id] = artButton;
+
+        if (!album.artPath.isEmpty())
+            toLoad.append({album.id, album.artPath});
 
         auto *titleLabel = new QLabel(album.title, cell);
         titleLabel->setAlignment(Qt::AlignCenter);
@@ -343,6 +353,12 @@ void MainWindow::loadAlbumCovers(int artistId, const QList<Album> &albums)
         if (++col >= cols) { col = 0; ++row; }
     }
     static_cast<QGridLayout*>(m_albumGridLayout)->setRowStretch(row + 1, 1);
+
+    if (!toLoad.isEmpty()) {
+        QMetaObject::invokeMethod(m_coverLoader, [this, toLoad]{
+            m_coverLoader->loadCovers(toLoad);
+        });
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -351,7 +367,7 @@ void MainWindow::onArtistSelected(int listRow)
     if (listRow < 0) return;
     int artistId = m_artistList->item(listRow)->data(Qt::UserRole).toInt();
     const QList<Album> albums = m_db->albumsByArtist(artistId);
-    loadAlbumCovers(artistId, albums);
+    loadAlbumCovers(albums);
 
 
     QList<PlaylistEntry> entries;
@@ -654,8 +670,18 @@ void MainWindow::startTagLoading()
         m_tagLoader->load(paths);
     });
 }
+void MainWindow::onCoverReady(int albumId, const QPixmap &pixmap)
+{
+    auto it = m_albumButtons.find(albumId);
+    if (it == m_albumButtons.end()) return;
+    QPushButton *btn = it.value();
+    if (pixmap.isNull()) return;
+    btn->setText("");
+    btn->setIcon(QIcon(pixmap));
+    btn->setIconSize(QSize(120, 120));
+}
+
 void MainWindow::onSettingsClicked()
 {
     m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
 }
-

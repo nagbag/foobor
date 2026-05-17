@@ -32,6 +32,7 @@ add_executable(musicplayer
     src/playlistWidget.cpp src/playlistWidget.h
     src/tagLoader.cpp src/tagLoader.h
     src/titleformat.h src/titleformat.cpp
+    src/coverloader.h
 )
 
 target_include_directories(musicplayer PRIVATE

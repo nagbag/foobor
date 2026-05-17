@@ -10,6 +10,7 @@
 #include "playlistWidget.h"
 #include "settingsWindow.h"
 #include "tagLoader.h"
+#include "coverloader.h"
 
 #include <QMainWindow>
 #include <QListWidget>
@@ -51,7 +52,7 @@ private slots:
 private:
     void setupUi();
     void loadArtists();
-    void loadAlbumCovers(int artistId, const QList<Album> &albums);
+    void loadAlbumCovers(const QList<Album> &albums);
     void playTrack(const QString &filePath);
     void rebuildGstPlaylist();
     void extractColorPalette(const QPixmap &pixmap);
@@ -65,8 +66,11 @@ private:
 
     QThread   *m_tagThread  = nullptr;
     TagLoader *m_tagLoader  = nullptr;
+    QThread     *m_coverThread  = nullptr;
+    CoverLoader *m_coverLoader  = nullptr;
 
     void startTagLoading();
+    void onCoverReady(int albumId, const QPixmap &pixmap);
 
     void saveLayout();
     void restoreLayout();
@@ -111,6 +115,7 @@ private:
     QWidget     *m_spectrumWidget; // kept to avoid unused-member warning
 
     QWidget     *m_palettePanel  = nullptr;
+    QHash<int, QPushButton*> m_albumButtons;
     QWidget     *m_paletteView   = nullptr;
     PlaylistWidget *m_playlistView;
 
