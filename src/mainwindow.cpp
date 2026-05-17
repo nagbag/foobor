@@ -283,6 +283,7 @@ void MainWindow::setupUi()
     });
 
     m_settingsWindow = new SettingsWindow(this);
+    m_settingsWindow->setSpectrumWidget(m_spectrumWidget2);
     m_settingsWindow->setAttribute(Qt::WA_DeleteOnClose, false); // reuse, don't destroy
 
     connect(m_settingsWindow, &SettingsWindow::playlistSettingsChanged,

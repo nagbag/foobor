@@ -11,22 +11,24 @@
 #include <QComboBox>
 #include <QHash>
 #include <QColor>
+#include <QSlider>
+#include <QDoubleSpinBox>
+#include <QSpinBox>
+
+class SpectrumWidget;
 
 class SettingsWindow : public QDialog
 {
     Q_OBJECT
 public:
-    enum Page { PagePlaylist = 0, PageColours = 1 };
+    enum Page { PagePlaylist = 0, PageColours = 1, PageSpectrum = 2 };
 
     explicit SettingsWindow(QWidget *parent = nullptr);
 
-    // Open directly to a specific page (e.g. from playlist right-click)
     void openPage(Page page);
-
-    // Feed the current album swatches in so the colour page shows live previews.
     void updateSwatches(const QHash<QString, QColor> &swatches);
+    void setSpectrumWidget(SpectrumWidget *sw);   // call once from MainWindow
 
-    // Read the saved UI-key -> swatch-name mappings (used by MainWindow)
     static QHash<QString, QString> loadThemeMap();
 
 signals:
@@ -36,12 +38,15 @@ signals:
 private:
     void buildPlaylistPage();
     void buildColoursPage();
-    void refreshColourPage();       // repaint swatch previews + selection combos
+    void buildSpectrumPage();
+    void refreshColourPage();
 
     void loadSettings();
     void saveSettings();
     void loadColourSettings();
     void saveColourSettings();
+    void loadSpectrumSettings();
+    void applySpectrumSettings();   // pushes UI values → SpectrumWidget + saves
 
     QListWidget    *m_categoryList;
     QStackedWidget *m_stack;
@@ -54,13 +59,29 @@ private:
     // Colours page
     struct ElementRow {
         QString    uiKey;
-        QLabel    *swatchBox;   // shows the currently-mapped colour
+        QLabel    *swatchBox;
         QComboBox *combo;
     };
-    QList<ElementRow>        m_elementRows;
-    QList<QLabel*>           m_paletteBoxes; // the 6 raw swatch squares at top
+    QList<ElementRow>      m_elementRows;
+    QList<QLabel*>         m_paletteBoxes;
+    QHash<QString, QColor> m_currentSwatches;
 
-    QHash<QString, QColor>   m_currentSwatches;
+    // Spectrum page controls
+    QSpinBox       *m_spBandCount          = nullptr;
+    QSpinBox       *m_spBarGapPx           = nullptr;
+    QSpinBox       *m_spPeakDotHeightPx    = nullptr;
+    QDoubleSpinBox *m_spPeakDotMinMag      = nullptr;
+    QDoubleSpinBox *m_spPeakDotOffsetPx    = nullptr;
+    QDoubleSpinBox *m_spBarLerpSpeed       = nullptr;
+    QDoubleSpinBox *m_spTargetDecayRate    = nullptr;
+    QDoubleSpinBox *m_spPeakDecayRate      = nullptr;
+    QDoubleSpinBox *m_spGradientMidPoint   = nullptr;
+    QSpinBox       *m_spGradientMidLighter = nullptr;
+    QSpinBox       *m_spGradientTopLighter = nullptr;
+    QSpinBox       *m_spFrameRate          = nullptr;
+    QCheckBox      *m_spShowPeaks          = nullptr;
+
+    SpectrumWidget *m_spectrumWidget = nullptr;
 
     static const QStringList k_swatchNames;
 };

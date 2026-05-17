@@ -1,20 +1,36 @@
 #include "spectrumwidget.h"
 #include <QPainter>
 #include <QLinearGradient>
+#include <QSettings>
 #include <algorithm>
 
 SpectrumWidget::SpectrumWidget(QWidget *parent)
     : QWidget(parent)
-    , m_left(BAND_COUNT, 0.0f),      m_right(BAND_COUNT, 0.0f)
-    , m_peakLeft(BAND_COUNT, 0.0f),  m_peakRight(BAND_COUNT, 0.0f)
-    , m_targetLeft(BAND_COUNT, 0.0f), m_targetRight(BAND_COUNT, 0.0f)
 {
     setAttribute(Qt::WA_TranslucentBackground);
     setStyleSheet("background: transparent;");
 
+    loadSettings();
+    resizeBands(m_bandCount);
+
     connect(&m_decayTimer, &QTimer::timeout, this, &SpectrumWidget::decay);
-    m_decayTimer.start(1000 / FRAME_RATE);
+    m_decayTimer.start(1000 / m_frameRate);
 }
+
+// ---------------------------------------------------------------------------
+// Private helpers
+// ---------------------------------------------------------------------------
+
+void SpectrumWidget::resizeBands(int count)
+{
+    m_left.fill(0.0f, count);        m_right.fill(0.0f, count);
+    m_peakLeft.fill(0.0f, count);    m_peakRight.fill(0.0f, count);
+    m_targetLeft.fill(0.0f, count);  m_targetRight.fill(0.0f, count);
+}
+
+// ---------------------------------------------------------------------------
+// Setters
+// ---------------------------------------------------------------------------
 
 void SpectrumWidget::setColors(const QColor &barColor, const QColor &peakColor)
 {
@@ -29,28 +45,102 @@ void SpectrumWidget::setShowPeaks(bool show)
     update();
 }
 
+void SpectrumWidget::setBandCount(int count)
+{
+    if (count == m_bandCount || count < 1) return;
+    m_bandCount = count;
+    resizeBands(count);
+    update();
+}
+
+void SpectrumWidget::setBarGapPx(int px)         { m_barGapPx           = px;    update(); }
+void SpectrumWidget::setPeakDotHeightPx(int px)  { m_peakDotHeightPx    = px;    update(); }
+void SpectrumWidget::setPeakDotMinMag(float mag)  { m_peakDotMinMag      = mag;   }
+void SpectrumWidget::setPeakDotOffsetPx(float px) { m_peakDotOffsetPx    = px;    update(); }
+void SpectrumWidget::setBarLerpSpeed(float speed) { m_barLerpSpeed       = speed; }
+void SpectrumWidget::setTargetDecayRate(float r)  { m_targetDecayRate    = r;     }
+void SpectrumWidget::setPeakDecayRate(float r)    { m_peakDecayRate      = r;     }
+void SpectrumWidget::setGradientMidPoint(float p) { m_gradientMidPoint   = p;     update(); }
+void SpectrumWidget::setGradientMidLighter(int v) { m_gradientMidLighter = v;     update(); }
+void SpectrumWidget::setGradientTopLighter(int v) { m_gradientTopLighter = v;     update(); }
+
+void SpectrumWidget::setFrameRate(int hz)
+{
+    if (hz == m_frameRate || hz < 1) return;
+    m_frameRate = hz;
+    m_decayTimer.setInterval(1000 / hz);
+}
+
+// ---------------------------------------------------------------------------
+// Persistence
+// ---------------------------------------------------------------------------
+
+void SpectrumWidget::saveSettings() const
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    s.beginGroup("spectrum");
+    s.setValue("bandCount",          m_bandCount);
+    s.setValue("barGapPx",           m_barGapPx);
+    s.setValue("peakDotHeightPx",    m_peakDotHeightPx);
+    s.setValue("peakDotMinMag",      m_peakDotMinMag);
+    s.setValue("peakDotOffsetPx",    m_peakDotOffsetPx);
+    s.setValue("barLerpSpeed",       m_barLerpSpeed);
+    s.setValue("targetDecayRate",    m_targetDecayRate);
+    s.setValue("peakDecayRate",      m_peakDecayRate);
+    s.setValue("gradientMidPoint",   m_gradientMidPoint);
+    s.setValue("gradientMidLighter", m_gradientMidLighter);
+    s.setValue("gradientTopLighter", m_gradientTopLighter);
+    s.setValue("frameRate",          m_frameRate);
+    s.setValue("showPeaks",          m_showPeaks);
+    s.endGroup();
+}
+
+void SpectrumWidget::loadSettings()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    s.beginGroup("spectrum");
+    m_bandCount          = s.value("bandCount",          m_bandCount).toInt();
+    m_barGapPx           = s.value("barGapPx",           m_barGapPx).toInt();
+    m_peakDotHeightPx    = s.value("peakDotHeightPx",    m_peakDotHeightPx).toInt();
+    m_peakDotMinMag      = s.value("peakDotMinMag",      m_peakDotMinMag).toFloat();
+    m_peakDotOffsetPx    = s.value("peakDotOffsetPx",    m_peakDotOffsetPx).toFloat();
+    m_barLerpSpeed       = s.value("barLerpSpeed",       m_barLerpSpeed).toFloat();
+    m_targetDecayRate    = s.value("targetDecayRate",    m_targetDecayRate).toFloat();
+    m_peakDecayRate      = s.value("peakDecayRate",      m_peakDecayRate).toFloat();
+    m_gradientMidPoint   = s.value("gradientMidPoint",   m_gradientMidPoint).toFloat();
+    m_gradientMidLighter = s.value("gradientMidLighter", m_gradientMidLighter).toInt();
+    m_gradientTopLighter = s.value("gradientTopLighter", m_gradientTopLighter).toInt();
+    m_frameRate          = s.value("frameRate",          m_frameRate).toInt();
+    m_showPeaks          = s.value("showPeaks",          m_showPeaks).toBool();
+    s.endGroup();
+}
+
+// ---------------------------------------------------------------------------
+// Slots
+// ---------------------------------------------------------------------------
+
 void SpectrumWidget::onSpectrumReady(QVector<float> left, QVector<float> right)
 {
-    for (int i = 0; i < BAND_COUNT; ++i) {
+    for (int i = 0; i < m_bandCount; ++i) {
+        m_targetLeft[i]  = left[i];
         m_targetRight[i] = right[i];
         if (left[i]  > m_peakLeft[i])  m_peakLeft[i]  = left[i];
         if (right[i] > m_peakRight[i]) m_peakRight[i] = right[i];
     }
 }
+
 void SpectrumWidget::decay()
 {
     bool changed = false;
-    for (int i = 0; i < BAND_COUNT; ++i) {
-        // Lerp displayed value toward target each frame
-        float newL = m_left[i]  + (m_targetLeft[i]  - m_left[i])  * BAR_LERP_SPEED;
-        float newR = m_right[i] + (m_targetRight[i] - m_right[i]) * BAR_LERP_SPEED;
+    for (int i = 0; i < m_bandCount; ++i) {
+        float newL = m_left[i]  + (m_targetLeft[i]  - m_left[i])  * m_barLerpSpeed;
+        float newR = m_right[i] + (m_targetRight[i] - m_right[i]) * m_barLerpSpeed;
 
-        // Also decay the target itself slowly
-        m_targetLeft[i]  = std::max(0.0f, m_targetLeft[i]  - TARGET_DECAY_RATE);
-        m_targetRight[i] = std::max(0.0f, m_targetRight[i] - TARGET_DECAY_RATE);
+        m_targetLeft[i]  = std::max(0.0f, m_targetLeft[i]  - m_targetDecayRate);
+        m_targetRight[i] = std::max(0.0f, m_targetRight[i] - m_targetDecayRate);
 
-        if (m_peakLeft[i]  > 0.0f) m_peakLeft[i]  = std::max(0.0f, m_peakLeft[i]  - PEAK_DECAY_RATE);
-        if (m_peakRight[i] > 0.0f) m_peakRight[i] = std::max(0.0f, m_peakRight[i] - PEAK_DECAY_RATE);
+        if (m_peakLeft[i]  > 0.0f) m_peakLeft[i]  = std::max(0.0f, m_peakLeft[i]  - m_peakDecayRate);
+        if (m_peakRight[i] > 0.0f) m_peakRight[i] = std::max(0.0f, m_peakRight[i] - m_peakDecayRate);
 
         if (newL != m_left[i] || newR != m_right[i]) changed = true;
         m_left[i]  = newL;
@@ -59,60 +149,51 @@ void SpectrumWidget::decay()
     if (changed) update();
 }
 
+// ---------------------------------------------------------------------------
+// Paint
+// ---------------------------------------------------------------------------
+
 void SpectrumWidget::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, false);
 
-    const int W = width();
-    const int H = height();
+    const int W     = width();
+    const int H     = height();
     const int halfW = W / 2;
 
-    // Each side has BANDS bars with 1px gap between them
-    // barW = floor((halfW - (BANDS-1)*gap) / BANDS)
-    const int gap    = BAR_GAP_PX;
-    const float barW = static_cast<float>(halfW - (BAND_COUNT - 1) * gap) / BAND_COUNT;
+    const float barW = static_cast<float>(halfW - (m_bandCount - 1) * m_barGapPx) / m_bandCount;
     if (barW < 1.0f) return;
 
-    // Gradient: bottom (bright) → top (dim)
     QLinearGradient grad(0, H, 0, 0);
-    grad.setColorAt(0.0,                m_barColor);
-    grad.setColorAt(GRADIENT_MID_POINT, m_barColor.lighter(GRADIENT_MID_LIGHTER));
-    grad.setColorAt(1.0,                m_barColor.lighter(GRADIENT_TOP_LIGHTER));
+    grad.setColorAt(0.0,                 m_barColor);
+    grad.setColorAt(m_gradientMidPoint,  m_barColor.lighter(m_gradientMidLighter));
+    grad.setColorAt(1.0,                 m_barColor.lighter(m_gradientTopLighter));
     QBrush barBrush(grad);
 
-    auto drawSide = [&](const QVector<float> &mags, const QVector<float> &peaks,
-                        bool mirrorX)
+    auto drawSide = [&](const QVector<float> &mags, const QVector<float> &peaks, bool mirrorX)
     {
-        for (int i = 0; i < BAND_COUNT; ++i) {
-            // Band index: left channel draws highest freq at centre,
-            // right channel draws lowest freq at centre — mirror effect
-            int band = mirrorX ? (BAND_COUNT - 1 - i) : i;
+        for (int i = 0; i < m_bandCount; ++i) {
+            int band = mirrorX ? (m_bandCount - 1 - i) : i;
 
             float mag  = mags[band];
             float peak = peaks[band];
 
-            // X position within this half
-            float x = i * (barW + gap);
+            float x = i * (barW + m_barGapPx);
             if (mirrorX)
-                x = halfW + i * (barW + gap);   // right half starts at centre
+                x = halfW + i * (barW + m_barGapPx);
 
             int barH  = static_cast<int>(mag  * H);
-            int peakY = H - static_cast<int>(peak * H) - PEAK_DOT_OFFSET_PX;
+            int peakY = H - static_cast<int>(peak * H) - m_peakDotOffsetPx;
 
-            if (barH > 0) {
+            if (barH > 0)
                 p.fillRect(QRectF(x, H - barH, barW, barH), barBrush);
-            }
 
-            // Peak dot
-            if (m_showPeaks && peak > PEAK_DOT_MIN_MAG) {
-                p.fillRect(QRectF(x, peakY, barW, PEAK_DOT_HEIGHT_PX), m_peakColor);
-            }
+            if (m_showPeaks && peak > m_peakDotMinMag)
+                p.fillRect(QRectF(x, peakY, barW, m_peakDotHeightPx), m_peakColor);
         }
     };
 
-    // Left channel: band 0 (bass) on the far left, band 127 at centre
     drawSide(m_left,  m_peakLeft,  false);
-    // Right channel: band 0 (bass) at centre, band 127 on far right  (mirrored)
     drawSide(m_right, m_peakRight, true);
 }

@@ -1,4 +1,5 @@
 #include "settingsWindow.h"
+#include "spectrumwidget.h"
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QFormLayout>
@@ -16,7 +17,6 @@ const QStringList SettingsWindow::k_swatchNames = {
     "Muted",   "LightMuted",   "DarkMuted"
 };
 
-// Default mappings (mirrors the old theme.json defaults)
 static const QList<QPair<QString,QString>> k_defaultMappings = {
     { "elements",  "LightMuted"  },
     { "transport", "DarkMuted"   },
@@ -26,11 +26,11 @@ static const QList<QPair<QString,QString>> k_defaultMappings = {
     };
 
 static const QList<QPair<QString,QString>> k_elementLabels = {
-    { "elements",  "Text / labels"    },
-    { "transport", "Transport bar"    },
-    { "seekbar",   "Seek / volume bar"},
-    { "buttons",   "Play button"      },
-    { "spectrum",  "Spectrum bars"    },
+    { "elements",  "Text / labels"     },
+    { "transport", "Transport bar"     },
+    { "seekbar",   "Seek / volume bar" },
+    { "buttons",   "Play button"       },
+    { "spectrum",  "Spectrum bars"     },
     };
 
 // ---------------------------------------------------------------------------
@@ -52,9 +52,9 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     m_categoryList->setFrameShape(QFrame::NoFrame);
     m_categoryList->addItem("Playlist");
     m_categoryList->addItem("Colours");
+    m_categoryList->addItem("Spectrum");
     root->addWidget(m_categoryList);
 
-    // Thin separator line
     auto *sep = new QFrame(this);
     sep->setFrameShape(QFrame::VLine);
     sep->setFrameShadow(QFrame::Sunken);
@@ -65,6 +65,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
 
     buildPlaylistPage();   // index 0
     buildColoursPage();    // index 1
+    buildSpectrumPage();   // index 2
 
     connect(m_categoryList, &QListWidget::currentRowChanged,
             m_stack, &QStackedWidget::setCurrentIndex);
@@ -90,6 +91,12 @@ void SettingsWindow::updateSwatches(const QHash<QString, QColor> &swatches)
 {
     m_currentSwatches = swatches;
     refreshColourPage();
+}
+
+void SettingsWindow::setSpectrumWidget(SpectrumWidget *sw)
+{
+    m_spectrumWidget = sw;
+    loadSpectrumSettings();
 }
 
 // static
@@ -123,7 +130,6 @@ void SettingsWindow::buildPlaylistPage()
     auto *vbox = new QVBoxLayout(page);
     vbox->setContentsMargins(12, 12, 12, 12);
 
-    // ── Custom columns ───────────────────────────────────────────────────────
     auto *colGroup = new QGroupBox("Custom columns");
     auto *colVbox  = new QVBoxLayout(colGroup);
 
@@ -153,7 +159,6 @@ void SettingsWindow::buildPlaylistPage()
     colVbox->addWidget(hint);
     vbox->addWidget(colGroup);
 
-    // ── Custom grouping schemes ──────────────────────────────────────────────
     auto *grpGroup = new QGroupBox("Custom grouping schemes");
     auto *grpVbox  = new QVBoxLayout(grpGroup);
 
@@ -174,7 +179,6 @@ void SettingsWindow::buildPlaylistPage()
     grpButtons->addStretch();
     grpVbox->addLayout(grpButtons);
     vbox->addWidget(grpGroup);
-
     vbox->addStretch();
 
     auto *buttons = new QDialogButtonBox(
@@ -191,7 +195,6 @@ void SettingsWindow::buildPlaylistPage()
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     vbox->addWidget(buttons);
 
-    // ── Add/remove connections ───────────────────────────────────────────────
     connect(addCol, &QPushButton::clicked, this, [this]{
         int row = m_columnTable->rowCount();
         m_columnTable->insertRow(row);
@@ -230,7 +233,6 @@ void SettingsWindow::buildColoursPage()
     vbox->setContentsMargins(12, 12, 12, 12);
     vbox->setSpacing(12);
 
-    // ── Live palette swatches ────────────────────────────────────────────────
     auto *palGroup = new QGroupBox("Current album palette");
     auto *palHBox  = new QHBoxLayout(palGroup);
     palHBox->setSpacing(6);
@@ -238,19 +240,16 @@ void SettingsWindow::buildColoursPage()
     for (const QString &name : k_swatchNames) {
         auto *col = new QVBoxLayout;
         col->setSpacing(3);
-
         auto *box = new QLabel;
         box->setFixedSize(48, 48);
         box->setStyleSheet("background: #333; border-radius: 4px;");
         box->setToolTip(name);
         m_paletteBoxes.append(box);
-
         auto *lbl = new QLabel(name);
         lbl->setAlignment(Qt::AlignCenter);
         lbl->setStyleSheet("font-size: 10px; color: #888;");
         lbl->setWordWrap(true);
         lbl->setFixedWidth(60);
-
         col->addWidget(box, 0, Qt::AlignHCenter);
         col->addWidget(lbl, 0, Qt::AlignHCenter);
         palHBox->addLayout(col);
@@ -258,7 +257,6 @@ void SettingsWindow::buildColoursPage()
     palHBox->addStretch();
     vbox->addWidget(palGroup);
 
-    // ── Element → swatch mappings ────────────────────────────────────────────
     auto *mapGroup = new QGroupBox("UI element colour mapping");
     auto *form     = new QFormLayout(mapGroup);
     form->setSpacing(10);
@@ -266,16 +264,11 @@ void SettingsWindow::buildColoursPage()
     for (const auto &kv : k_elementLabels) {
         auto *row = new QHBoxLayout;
         row->setSpacing(8);
-
-        // Small coloured square showing the currently-mapped swatch colour
         auto *swatchBox = new QLabel;
         swatchBox->setFixedSize(24, 24);
         swatchBox->setStyleSheet("background: #333; border-radius: 3px;");
-
         auto *combo = new QComboBox;
         combo->addItems(k_swatchNames);
-
-        // When combo changes, repaint the swatch box immediately
         connect(combo, &QComboBox::currentTextChanged, this, [this, swatchBox](const QString &chosen){
             QColor c = m_currentSwatches.value(chosen);
             if (c.isValid())
@@ -284,14 +277,11 @@ void SettingsWindow::buildColoursPage()
             else
                 swatchBox->setStyleSheet("background: #333; border-radius: 3px;");
         });
-
         row->addWidget(swatchBox);
         row->addWidget(combo, 1);
-
         form->addRow(kv.second + ":", row);
-
         ElementRow er;
-        er.uiKey    = kv.first;
+        er.uiKey     = kv.first;
         er.swatchBox = swatchBox;
         er.combo     = combo;
         m_elementRows.append(er);
@@ -299,7 +289,6 @@ void SettingsWindow::buildColoursPage()
     vbox->addWidget(mapGroup);
     vbox->addStretch();
 
-    // ── Buttons ──────────────────────────────────────────────────────────────
     auto *buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Apply | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, this, [this]{
@@ -318,20 +307,201 @@ void SettingsWindow::buildColoursPage()
 }
 
 // ---------------------------------------------------------------------------
-// Refresh colour page with latest swatches
+// Spectrum page
+// ---------------------------------------------------------------------------
+
+void SettingsWindow::buildSpectrumPage()
+{
+    auto *page  = new QWidget;
+    auto *vbox  = new QVBoxLayout(page);
+    vbox->setContentsMargins(12, 12, 12, 12);
+    vbox->setSpacing(12);
+
+    // ── Bars ─────────────────────────────────────────────────────────────────
+    auto *barsGroup = new QGroupBox("Bars");
+    auto *barsForm  = new QFormLayout(barsGroup);
+
+    m_spBandCount = new QSpinBox;
+    m_spBandCount->setRange(4, 512);
+    m_spBandCount->setSuffix(" bands");
+    barsForm->addRow("Band count:", m_spBandCount);
+
+    m_spBarGapPx = new QSpinBox;
+    m_spBarGapPx->setRange(0, 20);
+    m_spBarGapPx->setSuffix(" px");
+    barsForm->addRow("Gap between bars:", m_spBarGapPx);
+
+    vbox->addWidget(barsGroup);
+
+    // ── Motion ───────────────────────────────────────────────────────────────
+    auto *motionGroup = new QGroupBox("Motion");
+    auto *motionForm  = new QFormLayout(motionGroup);
+
+    m_spBarLerpSpeed = new QDoubleSpinBox;
+    m_spBarLerpSpeed->setRange(0.01, 1.0);
+    m_spBarLerpSpeed->setSingleStep(0.01);
+    m_spBarLerpSpeed->setDecimals(3);
+    m_spBarLerpSpeed->setToolTip("How fast bars chase the incoming signal (0=frozen, 1=instant)");
+    motionForm->addRow("Bar response speed:", m_spBarLerpSpeed);
+
+    m_spTargetDecayRate = new QDoubleSpinBox;
+    m_spTargetDecayRate->setRange(0.001, 0.5);
+    m_spTargetDecayRate->setSingleStep(0.001);
+    m_spTargetDecayRate->setDecimals(4);
+    m_spTargetDecayRate->setToolTip("How fast the target magnitude falls each timer tick");
+    motionForm->addRow("Bar decay rate:", m_spTargetDecayRate);
+
+    m_spFrameRate = new QSpinBox;
+    m_spFrameRate->setRange(10, 360);
+    m_spFrameRate->setSuffix(" Hz");
+    m_spFrameRate->setToolTip("Decay timer rate — match your monitor refresh rate");
+    motionForm->addRow("Frame rate:", m_spFrameRate);
+
+    vbox->addWidget(motionGroup);
+
+    // ── Peak dot ─────────────────────────────────────────────────────────────
+    auto *peakGroup = new QGroupBox("Peak dot");
+    auto *peakForm  = new QFormLayout(peakGroup);
+
+    m_spShowPeaks = new QCheckBox("Show peak dots");
+    peakForm->addRow(m_spShowPeaks);
+
+    m_spPeakDecayRate = new QDoubleSpinBox;
+    m_spPeakDecayRate->setRange(0.001, 0.5);
+    m_spPeakDecayRate->setSingleStep(0.001);
+    m_spPeakDecayRate->setDecimals(4);
+    peakForm->addRow("Peak decay rate:", m_spPeakDecayRate);
+
+    m_spPeakDotHeightPx = new QSpinBox;
+    m_spPeakDotHeightPx->setRange(1, 20);
+    m_spPeakDotHeightPx->setSuffix(" px");
+    peakForm->addRow("Peak dot height:", m_spPeakDotHeightPx);
+
+    m_spPeakDotOffsetPx = new QDoubleSpinBox;
+    m_spPeakDotOffsetPx->setRange(0.0, 20.0);
+    m_spPeakDotOffsetPx->setSingleStep(0.5);
+    m_spPeakDotOffsetPx->setSuffix(" px");
+    peakForm->addRow("Peak dot offset:", m_spPeakDotOffsetPx);
+
+    m_spPeakDotMinMag = new QDoubleSpinBox;
+    m_spPeakDotMinMag->setRange(0.0, 1.0);
+    m_spPeakDotMinMag->setSingleStep(0.001);
+    m_spPeakDotMinMag->setDecimals(4);
+    m_spPeakDotMinMag->setToolTip("Minimum magnitude before the peak dot is drawn");
+    peakForm->addRow("Peak dot threshold:", m_spPeakDotMinMag);
+
+    vbox->addWidget(peakGroup);
+
+    // ── Gradient ─────────────────────────────────────────────────────────────
+    auto *gradGroup = new QGroupBox("Gradient");
+    auto *gradForm  = new QFormLayout(gradGroup);
+
+    m_spGradientMidPoint = new QDoubleSpinBox;
+    m_spGradientMidPoint->setRange(0.0, 1.0);
+    m_spGradientMidPoint->setSingleStep(0.05);
+    m_spGradientMidPoint->setDecimals(2);
+    m_spGradientMidPoint->setToolTip("Position of the middle colour stop (0=bottom, 1=top)");
+    gradForm->addRow("Mid-stop position:", m_spGradientMidPoint);
+
+    m_spGradientMidLighter = new QSpinBox;
+    m_spGradientMidLighter->setRange(100, 300);
+    m_spGradientMidLighter->setToolTip("lighter() factor at the gradient midpoint");
+    gradForm->addRow("Mid brightness:", m_spGradientMidLighter);
+
+    m_spGradientTopLighter = new QSpinBox;
+    m_spGradientTopLighter->setRange(100, 300);
+    m_spGradientTopLighter->setToolTip("lighter() factor at the top of the gradient");
+    gradForm->addRow("Top brightness:", m_spGradientTopLighter);
+
+    vbox->addWidget(gradGroup);
+    vbox->addStretch();
+
+    // ── Buttons ──────────────────────────────────────────────────────────────
+    auto *buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Apply |
+        QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults);
+
+    connect(buttons, &QDialogButtonBox::accepted, this, [this]{
+        applySpectrumSettings();
+        accept();
+    });
+    connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked,
+            this, &SettingsWindow::applySpectrumSettings);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this, [this]{
+        // Reset UI to defaults — does not apply until OK/Apply
+        m_spBandCount->setValue(128);
+        m_spBarGapPx->setValue(1);
+        m_spBarLerpSpeed->setValue(0.15);
+        m_spTargetDecayRate->setValue(0.008);
+        m_spFrameRate->setValue(165);
+        m_spShowPeaks->setChecked(false);
+        m_spPeakDecayRate->setValue(0.008);
+        m_spPeakDotHeightPx->setValue(2);
+        m_spPeakDotOffsetPx->setValue(2.0);
+        m_spPeakDotMinMag->setValue(0.01);
+        m_spGradientMidPoint->setValue(0.6);
+        m_spGradientMidLighter->setValue(130);
+        m_spGradientTopLighter->setValue(180);
+    });
+
+    vbox->addWidget(buttons);
+    m_stack->addWidget(page);
+}
+
+// ---------------------------------------------------------------------------
+// Spectrum settings helpers
+// ---------------------------------------------------------------------------
+
+void SettingsWindow::loadSpectrumSettings()
+{
+    if (!m_spectrumWidget) return;
+    m_spBandCount->setValue(m_spectrumWidget->bandCount());
+    m_spBarGapPx->setValue(m_spectrumWidget->barGapPx());
+    m_spBarLerpSpeed->setValue(m_spectrumWidget->barLerpSpeed());
+    m_spTargetDecayRate->setValue(m_spectrumWidget->targetDecayRate());
+    m_spFrameRate->setValue(m_spectrumWidget->frameRate());
+    m_spShowPeaks->setChecked(m_spectrumWidget->showPeaks());
+    m_spPeakDecayRate->setValue(m_spectrumWidget->peakDecayRate());
+    m_spPeakDotHeightPx->setValue(m_spectrumWidget->peakDotHeightPx());
+    m_spPeakDotOffsetPx->setValue(m_spectrumWidget->peakDotOffsetPx());
+    m_spPeakDotMinMag->setValue(m_spectrumWidget->peakDotMinMag());
+    m_spGradientMidPoint->setValue(m_spectrumWidget->gradientMidPoint());
+    m_spGradientMidLighter->setValue(m_spectrumWidget->gradientMidLighter());
+    m_spGradientTopLighter->setValue(m_spectrumWidget->gradientTopLighter());
+}
+
+void SettingsWindow::applySpectrumSettings()
+{
+    if (!m_spectrumWidget) return;
+    m_spectrumWidget->setBandCount(m_spBandCount->value());
+    m_spectrumWidget->setBarGapPx(m_spBarGapPx->value());
+    m_spectrumWidget->setBarLerpSpeed(m_spBarLerpSpeed->value());
+    m_spectrumWidget->setTargetDecayRate(m_spTargetDecayRate->value());
+    m_spectrumWidget->setFrameRate(m_spFrameRate->value());
+    m_spectrumWidget->setShowPeaks(m_spShowPeaks->isChecked());
+    m_spectrumWidget->setPeakDecayRate(m_spPeakDecayRate->value());
+    m_spectrumWidget->setPeakDotHeightPx(m_spPeakDotHeightPx->value());
+    m_spectrumWidget->setPeakDotOffsetPx(m_spPeakDotOffsetPx->value());
+    m_spectrumWidget->setPeakDotMinMag(m_spPeakDotMinMag->value());
+    m_spectrumWidget->setGradientMidPoint(m_spGradientMidPoint->value());
+    m_spectrumWidget->setGradientMidLighter(m_spGradientMidLighter->value());
+    m_spectrumWidget->setGradientTopLighter(m_spGradientTopLighter->value());
+    m_spectrumWidget->saveSettings();
+}
+
+// ---------------------------------------------------------------------------
+// Refresh colour page
 // ---------------------------------------------------------------------------
 
 void SettingsWindow::refreshColourPage()
 {
-    // Update the raw palette preview boxes
     for (int i = 0; i < k_swatchNames.size() && i < m_paletteBoxes.size(); ++i) {
         QColor c = m_currentSwatches.value(k_swatchNames[i]);
         if (c.isValid())
             m_paletteBoxes[i]->setStyleSheet(
                 QString("background: %1; border-radius: 4px;").arg(c.name()));
     }
-
-    // Update the per-element swatch boxes to match the selected combo value
     for (auto &er : m_elementRows) {
         QColor c = m_currentSwatches.value(er.combo->currentText());
         if (c.isValid())

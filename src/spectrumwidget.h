@@ -4,7 +4,6 @@
 #include <QTimer>
 #include <QColor>
 
-
 class SpectrumWidget : public QWidget
 {
     Q_OBJECT
@@ -13,6 +12,38 @@ public:
 
     void setColors(const QColor &barColor, const QColor &peakColor);
     void setShowPeaks(bool show);
+
+    // Spectrum settings — all live-adjustable and persisted via QSettings
+    void setBandCount(int count);
+    void setBarGapPx(int px);
+    void setPeakDotHeightPx(int px);
+    void setPeakDotMinMag(float mag);
+    void setPeakDotOffsetPx(float px);
+    void setBarLerpSpeed(float speed);
+    void setTargetDecayRate(float rate);
+    void setPeakDecayRate(float rate);
+    void setGradientMidPoint(float pos);
+    void setGradientMidLighter(int val);
+    void setGradientTopLighter(int val);
+    void setFrameRate(int hz);
+
+    // Getters (for populating settings UI)
+    int   bandCount()          const { return m_bandCount; }
+    int   barGapPx()           const { return m_barGapPx; }
+    int   peakDotHeightPx()    const { return m_peakDotHeightPx; }
+    float peakDotMinMag()      const { return m_peakDotMinMag; }
+    float peakDotOffsetPx()    const { return m_peakDotOffsetPx; }
+    float barLerpSpeed()       const { return m_barLerpSpeed; }
+    float targetDecayRate()    const { return m_targetDecayRate; }
+    float peakDecayRate()      const { return m_peakDecayRate; }
+    float gradientMidPoint()   const { return m_gradientMidPoint; }
+    int   gradientMidLighter() const { return m_gradientMidLighter; }
+    int   gradientTopLighter() const { return m_gradientTopLighter; }
+    int   frameRate()          const { return m_frameRate; }
+    bool  showPeaks()          const { return m_showPeaks; }
+
+    void saveSettings() const;
+    void loadSettings();
 
 public slots:
     void onSpectrumReady(QVector<float> left, QVector<float> right);
@@ -24,21 +55,23 @@ private slots:
     void decay();
 
 private:
-    static constexpr int   BAND_COUNT           = 128;    // number of bars per channel
-    static constexpr int   BAR_GAP_PX           = 1;      // pixels between bars
-    static constexpr int   PEAK_DOT_HEIGHT_PX   = 2;      // height of the peak marker in pixels
-    static constexpr float PEAK_DOT_MIN_MAG     = 0.01f;  // minimum magnitude to draw peak dot
-    static constexpr float PEAK_DOT_OFFSET_PX   = 2.0f;   // gap between bar top and peak dot
-    static constexpr float BAR_LERP_SPEED       = 0.15f;  // how fast bars chase their target (0=frozen, 1=instant)
-    static constexpr float TARGET_DECAY_RATE    = 0.008f; // how fast the target magnitude falls per tick
-    static constexpr float PEAK_DECAY_RATE      = 0.008f; // how fast the peak dot falls per tick
-    static constexpr float GRADIENT_MID_POINT   = 0.6f;   // where the mid gradient stop sits (0=bottom, 1=top)
-    static constexpr int   GRADIENT_MID_LIGHTER = 130;    // lighter() factor at gradient midpoint
-    static constexpr int   GRADIENT_TOP_LIGHTER = 180;    // lighter() factor at gradient top
-    static constexpr int   FRAME_RATE           = 165;    // decay timer rate in Hz
+    void resizeBands(int count);
 
-    QVector<float> m_left,      m_right;
-    QVector<float> m_peakLeft,  m_peakRight;
+    int   m_bandCount           = 128;
+    int   m_barGapPx            = 1;
+    int   m_peakDotHeightPx     = 2;
+    float m_peakDotMinMag       = 0.01f;
+    float m_peakDotOffsetPx     = 2.0f;
+    float m_barLerpSpeed        = 0.15f;
+    float m_targetDecayRate     = 0.008f;
+    float m_peakDecayRate       = 0.008f;
+    float m_gradientMidPoint    = 0.6f;
+    int   m_gradientMidLighter  = 130;
+    int   m_gradientTopLighter  = 180;
+    int   m_frameRate           = 165;
+
+    QVector<float> m_left,       m_right;
+    QVector<float> m_peakLeft,   m_peakRight;
     QVector<float> m_targetLeft, m_targetRight;
     QTimer         m_decayTimer;
 
