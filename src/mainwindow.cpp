@@ -368,9 +368,13 @@ void MainWindow::onArtistSelected(int listRow)
 {
     if (listRow < 0) return;
     int artistId = m_artistList->item(listRow)->data(Qt::UserRole).toInt();
-    const QList<Album> albums = m_db->albumsByArtist(artistId);
-    loadAlbumCovers(albums);
 
+    QElapsedTimer t; t.start();
+    const QList<Album> albums = m_db->albumsByArtist(artistId);
+    fprintf(stderr, "DB albumsByArtist took %lld ms\n", t.elapsed()); t.restart();
+
+    loadAlbumCovers(albums);
+    fprintf(stderr, "loadAlbumCovers took %lld ms\n", t.elapsed()); t.restart();
 
     QList<PlaylistEntry> entries;
     const QString artistName = m_db->artistById(artistId).name;
@@ -391,9 +395,13 @@ void MainWindow::onArtistSelected(int listRow)
             entries << e;
         }
     }
+    fprintf(stderr, "building entries took %lld ms\n", t.elapsed()); t.restart();
     m_playlistView->setEntries(entries);
+    fprintf(stderr, "setEntries took %lld ms\n", t.elapsed()); t.restart();
     m_gst->setPlaylist(m_playlistView->filePaths());
+    fprintf(stderr, "setPlaylist took %lld ms\n", t.elapsed()); t.restart();
     startTagLoading();
+    fprintf(stderr, "startTagLoading took %lld ms\n", t.elapsed());
 }
 
 // ---------------------------------------------------------------------------
@@ -447,12 +455,16 @@ void MainWindow::onTrackChanged(int index)
     m_currentPlaylistRow = index;
     m_playlistView->setCurrentRow(index);
 
+
+
     const PlaylistEntry *e = m_playlistView->entryForItem(
         m_playlistView->currentItem());
     if (e && !e->artPath.isEmpty()) {
         QString artPath = e->artPath;
         QtConcurrent::run([this, artPath]() {
+            QElapsedTimer t; t.start();
             QImage img(artPath);
+            qDebug() << "Image load took" << t.elapsed() << "ms";
             if (img.isNull()) return;
             QMetaObject::invokeMethod(this, [this, img]() {
                 QPixmap px = QPixmap::fromImage(img);
@@ -542,8 +554,14 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     if (pixmap.isNull()) return;
 
     QImage image = pixmap.toImage().convertToFormat(QImage::Format_ARGB32);
+
+
     QFuture<QHash<QString, QColor>> future = QtConcurrent::run([image]() {
-        return PaletteGenerator::generateSwatches(image, 12);
+        QElapsedTimer t; t.start();
+        auto result = PaletteGenerator::generateSwatches(image, 12);
+        fprintf(stderr, "Palette took %lld ms\n", t.elapsed());
+        fflush(stderr);
+        return result;
     });
 
     auto *watcher = new QFutureWatcher<QHash<QString, QColor>>(this);

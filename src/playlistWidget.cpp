@@ -6,6 +6,7 @@
 #include <QHeaderView>
 #include <QSettings>
 #include <QRegularExpression>
+#include <QElapsedTimer>
 
 PlaylistWidget::PlaylistWidget(QWidget *parent)
     : QTreeWidget(parent)
@@ -139,8 +140,11 @@ void PlaylistWidget::setCurrentRow(int gstIndex)
 
 void PlaylistWidget::rebuild()
 {
+    QElapsedTimer timer; timer.start();
+    setUpdatesEnabled(false);
     clear();
     m_itemToEntry.clear();
+    fprintf(stderr, "clear took %lld ms\n", timer.elapsed()); timer.restart();
 
     // Build columns from m_columns
     setColumnCount(m_columns.size());
@@ -190,9 +194,11 @@ void PlaylistWidget::rebuild()
         m_itemToEntry[row] = i;
     }
 
-
-
+    fprintf(stderr, "building items took %lld ms\n", timer.elapsed()); timer.restart();
     expandAll();
+    fprintf(stderr, "expandAll took %lld ms\n", timer.elapsed()); timer.restart();
+    setUpdatesEnabled(true);
+    fprintf(stderr, "setUpdatesEnabled took %lld ms\n", timer.elapsed());
 }
 
 QString PlaylistWidget::resolveFormat(const QString &fmt, const PlaylistEntry &e) const
@@ -223,10 +229,18 @@ void PlaylistWidget::updateEntryTags(int index, QHash<QString,QString> tags)
             break;
         }
     }
-    if (groupingUsesExtraTag)
-        rebuild();
-    else
+    if (groupingUsesExtraTag) {
+        // Don't rebuild immediately — schedule a single rebuild
+        if (!m_rebuildPending) {
+            m_rebuildPending = true;
+            QMetaObject::invokeMethod(this, [this]{
+                m_rebuildPending = false;
+                rebuild();
+            }, Qt::QueuedConnection);
+        }
+    } else {
         refreshRow(index);
+    }
 }
 
 void PlaylistWidget::refreshRow(int entryIndex)

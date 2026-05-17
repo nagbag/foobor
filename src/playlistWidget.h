@@ -58,4 +58,5 @@ private:
     QHash<QTreeWidgetItem*, int> m_itemToEntry;
     QList<ColumnDef>             m_columns;
     QString                      m_groupingFormat;
+    bool                         m_rebuildPending = false;
 };
