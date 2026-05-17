@@ -51,7 +51,7 @@ private slots:
 private:
     void setupUi();
     void loadArtists();
-    void loadAlbumCovers(int artistId);
+    void loadAlbumCovers(int artistId, const QList<Album> &albums);
     void playTrack(const QString &filePath);
     void rebuildGstPlaylist();
     void extractColorPalette(const QPixmap &pixmap);

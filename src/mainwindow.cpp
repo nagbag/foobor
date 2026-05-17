@@ -296,13 +296,13 @@ void MainWindow::loadArtists()
 }
 
 // ---------------------------------------------------------------------------
-void MainWindow::loadAlbumCovers(int artistId)
+void MainWindow::loadAlbumCovers(int artistId, const QList<Album> &albums)
 {
     while (QLayoutItem *item = m_albumGridLayout->takeAt(0)) {
         delete item->widget();
         delete item;
     }
-    const QList<Album> albums = m_db->albumsByArtist(artistId);
+
     const int cols = 4;
     int row = 0, col = 0;
     for (const Album &album : albums) {
@@ -317,7 +317,7 @@ void MainWindow::loadAlbumCovers(int artistId)
         if (!album.artPath.isEmpty()) {
             QPixmap px(album.artPath);
             if (!px.isNull()) {
-                artButton->setIcon(QIcon(px));
+                artButton->setIcon(QIcon(px.scaled(120, 120, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
                 artButton->setIconSize(QSize(120, 120));
             }
         } else {
@@ -350,11 +350,13 @@ void MainWindow::onArtistSelected(int listRow)
 {
     if (listRow < 0) return;
     int artistId = m_artistList->item(listRow)->data(Qt::UserRole).toInt();
-    loadAlbumCovers(artistId);
+    const QList<Album> albums = m_db->albumsByArtist(artistId);
+    loadAlbumCovers(artistId, albums);
+
 
     QList<PlaylistEntry> entries;
-    for (const Album &album : m_db->albumsByArtist(artistId)) {
-        QString artistName = m_db->artistById(album.artistId).name;
+    const QString artistName = m_db->artistById(artistId).name;
+    for (const Album &album : albums) {
         for (const Track &t : m_db->tracksByAlbum(album.id)) {
             PlaylistEntry e;
             e.filePath    = t.filePath;
