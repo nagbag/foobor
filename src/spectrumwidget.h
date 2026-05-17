@@ -12,6 +12,7 @@ public:
     explicit SpectrumWidget(QWidget *parent = nullptr);
 
     void setColors(const QColor &barColor, const QColor &peakColor);
+    void setShowPeaks(bool show);
 
 public slots:
     void onSpectrumReady(QVector<float> left, QVector<float> right);
@@ -34,4 +35,5 @@ private:
 
     QColor m_barColor  { 100, 200, 255 };
     QColor m_peakColor { 255, 255, 255 };
+    bool   m_showPeaks { false };
 };

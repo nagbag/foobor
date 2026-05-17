@@ -24,6 +24,12 @@ void SpectrumWidget::setColors(const QColor &barColor, const QColor &peakColor)
     update();
 }
 
+void SpectrumWidget::setShowPeaks(bool show)
+{
+    m_showPeaks = show;
+    update();
+}
+
 void SpectrumWidget::onSpectrumReady(QVector<float> left, QVector<float> right)
 {
     for (int i = 0; i < BANDS; ++i) {
@@ -38,8 +44,8 @@ void SpectrumWidget::decay()
     bool changed = false;
     for (int i = 0; i < BANDS; ++i) {
         // Lerp displayed value toward target each frame
-        float newL = m_left[i]  + (m_targetLeft[i]  - m_left[i])  * 0.25f;
-        float newR = m_right[i] + (m_targetRight[i] - m_right[i]) * 0.25f;
+        float newL = m_left[i]  + (m_targetLeft[i]  - m_left[i])  * 0.15f;
+        float newR = m_right[i] + (m_targetRight[i] - m_right[i]) * 0.15f;
 
         // Also decay the target itself slowly
         m_targetLeft[i]  = std::max(0.0f, m_targetLeft[i]  - 0.008f);
@@ -101,7 +107,7 @@ void SpectrumWidget::paintEvent(QPaintEvent *)
             }
 
             // Peak dot
-            if (peak > 0.01f) {
+            if (m_showPeaks && peak > 0.01f) {
                 p.fillRect(QRectF(x, peakY, barW, 2), m_peakColor);
             }
         }
