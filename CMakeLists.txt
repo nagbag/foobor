@@ -6,7 +6,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(Qt5 REQUIRED COMPONENTS Core Widgets Sql OpenGL)
+find_package(Qt5 REQUIRED COMPONENTS Core Widgets Sql OpenGL Concurrent)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(TAGLIB   REQUIRED taglib)
 pkg_check_modules(GST      REQUIRED gstreamer-1.0)
@@ -49,6 +49,7 @@ target_link_libraries(musicplayer PRIVATE
     Qt5::Widgets
     Qt5::Sql
     Qt5::OpenGL
+    Qt5::Concurrent
     ${TAGLIB_LIBRARIES}
     ${GST_LIBRARIES}
     ${GST_APP_LIBRARIES}

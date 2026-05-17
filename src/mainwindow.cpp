@@ -21,6 +21,8 @@
 #include <QDir>
 #include <QtMath>
 #include <QThread>
+#include <QtConcurrent/QtConcurrent>
+#include <QFutureWatcher>
 
 // test commit
 
@@ -532,11 +534,23 @@ void MainWindow::onRefreshClicked()
 void MainWindow::extractColorPalette(const QPixmap &pixmap)
 {
     m_currentArtPixmap = pixmap;
-
     if (pixmap.isNull()) return;
-    QImage image = pixmap.toImage().convertToFormat(QImage::Format_ARGB32);
-    QHash<QString, QColor> swatchMap = PaletteGenerator::generateSwatches(image, 12);
 
+    QImage image = pixmap.toImage().convertToFormat(QImage::Format_ARGB32);
+    QFuture<QHash<QString, QColor>> future = QtConcurrent::run([image]() {
+        return PaletteGenerator::generateSwatches(image, 12);
+    });
+
+    auto *watcher = new QFutureWatcher<QHash<QString, QColor>>(this);
+    connect(watcher, &QFutureWatcher<QHash<QString, QColor>>::finished, this, [this, watcher]() {
+        onPaletteReady(watcher->result());
+        watcher->deleteLater();
+    });
+    watcher->setFuture(future);
+}
+
+void MainWindow::onPaletteReady(const QHash<QString, QColor> &swatchMap)
+{
     QHash<QString, QString> themeMap = SettingsWindow::loadThemeMap();
     auto colorFor = [&](const QString &uiKey) -> QColor {
         return swatchMap.value(themeMap.value(uiKey, "DarkMuted"), QColor("#333"));

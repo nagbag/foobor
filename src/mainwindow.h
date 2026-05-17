@@ -71,6 +71,7 @@ private:
 
     void startTagLoading();
     void onCoverReady(int albumId, const QImage &image);
+    void onPaletteReady(const QHash<QString, QColor> &swatches);
 
     void saveLayout();
     void restoreLayout();
