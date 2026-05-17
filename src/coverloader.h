@@ -12,14 +12,14 @@ public slots:
     void loadCovers(const QList<QPair<int, QString>> &albumArtPaths)
     {
         for (const auto &pair : albumArtPaths) {
-            QPixmap px(pair.second);
-            if (!px.isNull())
-                emit coverReady(pair.first, px.scaled(120, 120, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            QImage img(pair.second);
+            if (!img.isNull())
+                emit coverReady(pair.first, img.scaled(120, 120, Qt::KeepAspectRatio, Qt::SmoothTransformation));
             else
-                emit coverReady(pair.first, QPixmap());
+                emit coverReady(pair.first, QImage());
         }
     }
 
 signals:
-    void coverReady(int albumId, QPixmap pixmap);
+    void coverReady(int albumId, QImage image);
 };

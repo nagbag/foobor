@@ -70,7 +70,7 @@ private:
     CoverLoader *m_coverLoader  = nullptr;
 
     void startTagLoading();
-    void onCoverReady(int albumId, const QPixmap &pixmap);
+    void onCoverReady(int albumId, const QImage &image);
 
     void saveLayout();
     void restoreLayout();

@@ -670,17 +670,16 @@ void MainWindow::startTagLoading()
         m_tagLoader->load(paths);
     });
 }
-void MainWindow::onCoverReady(int albumId, const QPixmap &pixmap)
+void MainWindow::onCoverReady(int albumId, const QImage &image)
 {
     auto it = m_albumButtons.find(albumId);
     if (it == m_albumButtons.end()) return;
     QPushButton *btn = it.value();
-    if (pixmap.isNull()) return;
+    if (image.isNull()) return;
     btn->setText("");
-    btn->setIcon(QIcon(pixmap));
+    btn->setIcon(QIcon(QPixmap::fromImage(image)));
     btn->setIconSize(QSize(120, 120));
 }
-
 void MainWindow::onSettingsClicked()
 {
     m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
