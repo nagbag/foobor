@@ -450,11 +450,16 @@ void MainWindow::onTrackChanged(int index)
     const PlaylistEntry *e = m_playlistView->entryForItem(
         m_playlistView->currentItem());
     if (e && !e->artPath.isEmpty()) {
-        QPixmap px(e->artPath);
-        if (!px.isNull()) {
-            m_nowPlayingArt->setPixmap(px);
-            extractColorPalette(px);
-        }
+        QString artPath = e->artPath;
+        QtConcurrent::run([this, artPath]() {
+            QImage img(artPath);
+            if (img.isNull()) return;
+            QMetaObject::invokeMethod(this, [this, img]() {
+                QPixmap px = QPixmap::fromImage(img);
+                m_nowPlayingArt->setPixmap(px);
+                extractColorPalette(px);
+            }, Qt::QueuedConnection);
+        });
     }
 }
 
