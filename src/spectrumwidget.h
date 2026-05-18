@@ -29,6 +29,10 @@ public:
     void setFreqDecayScaleEnabled(bool enabled);
     void setFreqDecayScale(float scale);  // bass multiplier (1.0 = flat, >1 = bass falls faster)
     void setAmplitudeScale(float scale) { m_amplitudeScale = scale; update(); }
+    void setFreqAmpScaleEnabled(bool enabled);
+    void setFreqAmpScale(float scale);
+    bool  freqAmpScaleEnabled() const { return m_freqAmpScaleEnabled; }
+    float freqAmpScale()        const { return m_freqAmpScale; }
 
     // Getters (for populating settings UI)
     int   bandCount()             const { return m_bandCount; }
@@ -80,6 +84,8 @@ private:
     bool  m_freqDecayScaleEnabled = false;
     float m_freqDecayScale        = 3.0f;  // bass decay multiplier
     float m_amplitudeScale = 1.0f;
+    bool  m_freqAmpScaleEnabled = false;
+    float m_freqAmpScale        = 2.0f;  // >1 boosts treble, <1 boosts bass
 
     QVector<float> m_left,       m_right;
     QVector<float> m_peakLeft,   m_peakRight;

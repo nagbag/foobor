@@ -84,6 +84,8 @@ private:
     QCheckBox      *m_spShowPeaks          = nullptr;
     QCheckBox      *m_spFreqDecayScaleEnabled = nullptr;
     QDoubleSpinBox *m_spFreqDecayScale        = nullptr;
+    QCheckBox      *m_spFreqAmpScaleEnabled = nullptr;
+    QDoubleSpinBox *m_spFreqAmpScale        = nullptr;
 
     SpectrumWidget *m_spectrumWidget = nullptr;
     QDoubleSpinBox *m_spAmplitudeScale = nullptr;

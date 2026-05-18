@@ -68,6 +68,8 @@ void SpectrumWidget::setPeakDecayRate(float r)    { m_peakDecayRate      = r;   
 void SpectrumWidget::setGradientMidPoint(float p) { m_gradientMidPoint   = p;     update(); }
 void SpectrumWidget::setGradientMidLighter(int v) { m_gradientMidLighter = v;     update(); }
 void SpectrumWidget::setGradientTopLighter(int v) { m_gradientTopLighter = v;     update(); }
+void SpectrumWidget::setFreqAmpScaleEnabled(bool enabled) { m_freqAmpScaleEnabled = enabled; update(); }
+void SpectrumWidget::setFreqAmpScale(float scale)         { m_freqAmpScale        = scale;   update(); }
 
 void SpectrumWidget::setFrameRate(int hz)
 {
@@ -102,6 +104,9 @@ void SpectrumWidget::saveSettings() const
     s.setValue("showPeaks",          m_showPeaks);
     s.setValue("freqDecayScaleEnabled", m_freqDecayScaleEnabled);
     s.setValue("freqDecayScale",        m_freqDecayScale);
+    s.setValue("freqAmpScaleEnabled", m_freqAmpScaleEnabled);
+    s.setValue("freqAmpScale",        m_freqAmpScale);
+    s.setValue("amplitudeScale", m_amplitudeScale);
     s.endGroup();
 }
 
@@ -124,6 +129,9 @@ void SpectrumWidget::loadSettings()
     m_showPeaks          = s.value("showPeaks",          m_showPeaks).toBool();
     m_freqDecayScaleEnabled = s.value("freqDecayScaleEnabled", m_freqDecayScaleEnabled).toBool();
     m_freqDecayScale        = s.value("freqDecayScale",        m_freqDecayScale).toFloat();
+    m_freqAmpScaleEnabled = s.value("freqAmpScaleEnabled", m_freqAmpScaleEnabled).toBool();
+    m_freqAmpScale        = s.value("freqAmpScale",        m_freqAmpScale).toFloat();
+    m_amplitudeScale = s.value("amplitudeScale", m_amplitudeScale).toFloat();
     s.endGroup();
 }
 
@@ -204,8 +212,12 @@ void SpectrumWidget::paintEvent(QPaintEvent *)
         for (int i = 0; i < m_bandCount; ++i) {
             int band = mirrorX ? (m_bandCount - 1 - i) : i;
 
-            float mag  = mags[band]  * m_amplitudeScale;
-            float peak = peaks[band]  * m_amplitudeScale;
+            float t    = static_cast<float>(band) / (m_bandCount - 1); // 0=bass, 1=treble
+            float ampMult = m_freqAmpScaleEnabled
+                                ? (1.0f + (m_freqAmpScale - 1.0f) * t)  // treble boosted when >1
+                                : 1.0f;
+            float mag  = mags[band]  * m_amplitudeScale * ampMult;
+            float peak = peaks[band] * m_amplitudeScale * ampMult;
 
             float x = i * (barW + m_barGapPx);
             if (mirrorX)

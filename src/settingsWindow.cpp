@@ -337,6 +337,17 @@ void SettingsWindow::buildSpectrumPage()
     m_spAmplitudeScale->setDecimals(2);
     barsForm->addRow("Amplitude scale:", m_spAmplitudeScale);
 
+    m_spFreqAmpScaleEnabled = new QCheckBox("Scale amplitude by frequency");
+    m_spFreqAmpScaleEnabled->setToolTip("Boost treble or bass on the spectrum display");
+    barsForm->addRow(m_spFreqAmpScaleEnabled);
+
+    m_spFreqAmpScale = new QDoubleSpinBox;
+    m_spFreqAmpScale->setRange(0.1, 10.0);
+    m_spFreqAmpScale->setSingleStep(0.1);
+    m_spFreqAmpScale->setDecimals(2);
+    m_spFreqAmpScale->setToolTip(">1 boosts treble, <1 boosts bass");
+    barsForm->addRow("Freq amplitude scale:", m_spFreqAmpScale);
+
     vbox->addWidget(barsGroup);
 
     // ── Motion ───────────────────────────────────────────────────────────────
@@ -463,6 +474,8 @@ void SettingsWindow::buildSpectrumPage()
         m_spGradientMidPoint->setValue(0.6);
         m_spGradientMidLighter->setValue(130);
         m_spGradientTopLighter->setValue(180);
+        m_spFreqAmpScaleEnabled->setChecked(false);
+        m_spFreqAmpScale->setValue(2.0);
     });
 
     vbox->addWidget(buttons);
@@ -492,6 +505,8 @@ void SettingsWindow::loadSpectrumSettings()
     m_spGradientMidLighter->setValue(m_spectrumWidget->gradientMidLighter());
     m_spGradientTopLighter->setValue(m_spectrumWidget->gradientTopLighter());
     m_spAmplitudeScale->setValue(m_spectrumWidget->amplitudeScale());
+    m_spFreqAmpScaleEnabled->setChecked(m_spectrumWidget->freqAmpScaleEnabled());
+    m_spFreqAmpScale->setValue(m_spectrumWidget->freqAmpScale());
 }
 
 void SettingsWindow::applySpectrumSettings()
@@ -513,6 +528,8 @@ void SettingsWindow::applySpectrumSettings()
     m_spectrumWidget->setGradientMidLighter(m_spGradientMidLighter->value());
     m_spectrumWidget->setGradientTopLighter(m_spGradientTopLighter->value());
     m_spectrumWidget->setAmplitudeScale(m_spAmplitudeScale->value());
+    m_spectrumWidget->setFreqAmpScaleEnabled(m_spFreqAmpScaleEnabled->isChecked());
+    m_spectrumWidget->setFreqAmpScale(m_spFreqAmpScale->value());
     m_spectrumWidget->saveSettings();
 }
 
