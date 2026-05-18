@@ -16,6 +16,7 @@
 #include <QSpinBox>
 
 class SpectrumWidget;
+class GstPlayer;
 
 class SettingsWindow : public QDialog
 {
@@ -28,6 +29,7 @@ public:
     void openPage(Page page);
     void updateSwatches(const QHash<QString, QColor> &swatches);
     void setSpectrumWidget(SpectrumWidget *sw);   // call once from MainWindow
+    void setGstPlayer(GstPlayer *p);
 
     static QHash<QString, QString> loadThemeMap();
 
@@ -85,6 +87,7 @@ private:
 
     SpectrumWidget *m_spectrumWidget = nullptr;
     QDoubleSpinBox *m_spAmplitudeScale = nullptr;
+    GstPlayer      *m_gstPlayer      = nullptr;
 
     static const QStringList k_swatchNames;
 };

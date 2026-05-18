@@ -63,13 +63,13 @@ void GstPlayer::buildPipeline()
 
     GstElement *convert   = gst_element_factory_make("audioconvert",   "conv");
     GstElement *resample  = gst_element_factory_make("audioresample",   "resamp");
-    GstElement *split     = gst_element_factory_make("audiobuffersplit","split");
-    g_object_set(split, "output-buffer-duration-n", (gint)1,  nullptr);
-    g_object_set(split, "output-buffer-duration-d", (gint)165, nullptr);
+    m_split = gst_element_factory_make("audiobuffersplit","split");
+    g_object_set(m_split, "output-buffer-duration-n", (gint)1,  nullptr);
+    g_object_set(m_split, "output-buffer-duration-d", (gint)60, nullptr);
 
     GstElement *bin = gst_bin_new("audio_bin");
     gst_bin_add_many(GST_BIN(bin),
-                     tee, queue1, audioSink, queue2, convert, resample, split, m_appsink, nullptr);
+                     tee, queue1, audioSink, queue2, convert, resample, m_split, m_appsink, nullptr);
 
     // tee → queue1 → autoaudiosink
     gst_element_link(tee,    queue1);
@@ -79,8 +79,8 @@ void GstPlayer::buildPipeline()
     gst_element_link(tee,     queue2);
     gst_element_link(queue2,  convert);
     gst_element_link(convert, resample);
-    gst_element_link(resample, split);
-    gst_element_link(split,    m_appsink);
+    gst_element_link(resample, m_split);
+    gst_element_link(m_split,    m_appsink);
 
 
     // Ghost pad so playbin can connect to the bin
@@ -285,4 +285,10 @@ gboolean GstPlayer::busCallback(GstBus *, GstMessage *msg, gpointer data)
     default: break;
     }
     return TRUE;
+}
+void GstPlayer::setSpectrumRate(int hz)
+{
+    if (!m_split || hz < 1) return;
+    g_object_set(m_split, "output-buffer-duration-n", (gint)1,  nullptr);
+    g_object_set(m_split, "output-buffer-duration-d", (gint)hz, nullptr);
 }

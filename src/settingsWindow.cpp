@@ -646,3 +646,7 @@ void SettingsWindow::saveColourSettings()
     }
     s.endArray();
 }
+void SettingsWindow::setGstPlayer(GstPlayer *p)
+{
+    m_gstPlayer = p;
+}

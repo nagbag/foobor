@@ -1,4 +1,5 @@
 #include "spectrumwidget.h"
+#include "GStPlayer.h"
 #include <QPainter>
 #include <QLinearGradient>
 #include <QSettings>
@@ -222,3 +223,4 @@ void SpectrumWidget::paintEvent(QPaintEvent *)
     drawSide(m_left,  m_peakLeft,  false);
     drawSide(m_right, m_peakRight, true);
 }
+

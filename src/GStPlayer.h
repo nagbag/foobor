@@ -31,6 +31,7 @@ public:
     void pause();
     void seek(qint64 ms);
     void setVolume(int percent);   // 0–100
+    void setSpectrumRate(int hz);
 
     // State queries
     bool isPlaying() const;
@@ -58,6 +59,7 @@ private:
 
     GstElement  *m_playbin  = nullptr;
     GstElement  *m_appsink  = nullptr;
+    GstElement  *m_split    = nullptr;
     gulong       m_atfSignal = 0;
 
     QStringList  m_playlist;
