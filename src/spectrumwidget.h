@@ -57,6 +57,7 @@ public slots:
 
 protected:
     void paintEvent(QPaintEvent *) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
 
 private slots:
     void decay();
@@ -88,4 +89,7 @@ private:
     QColor m_barColor  { 100, 200, 255 };
     QColor m_peakColor { 255, 255, 255 };
     bool   m_showPeaks { false };
+
+signals:
+    void settingsRequested();
 };

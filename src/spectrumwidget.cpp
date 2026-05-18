@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <QDateTime>
 #include <QDebug>
+#include <QMenu>
+#include <QContextMenuEvent>
 
 SpectrumWidget::SpectrumWidget(QWidget *parent)
     : QWidget(parent)
@@ -223,4 +225,10 @@ void SpectrumWidget::paintEvent(QPaintEvent *)
     drawSide(m_left,  m_peakLeft,  false);
     drawSide(m_right, m_peakRight, true);
 }
-
+void SpectrumWidget::contextMenuEvent(QContextMenuEvent *event)
+{
+    QMenu menu(this);
+    QAction *act = menu.addAction("Spectrum Settings…");
+    connect(act, &QAction::triggered, this, &SpectrumWidget::settingsRequested);
+    menu.exec(event->globalPos());
+}

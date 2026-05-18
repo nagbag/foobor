@@ -273,6 +273,10 @@ void MainWindow::setupUi()
         m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
     });
 
+    connect(m_spectrumWidget2, &SpectrumWidget::settingsRequested, this, [this]{
+        m_settingsWindow->openPage(SettingsWindow::PageSpectrum);
+    });
+
 
     connect(m_seekBar, &QSlider::sliderPressed, this, [this]{
         m_seekBarBeingDragged = true;
