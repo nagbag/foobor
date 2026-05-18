@@ -166,6 +166,7 @@ void MainWindow::setupUi()
     m_seekBar = new QSlider(Qt::Horizontal, this);
     m_seekBar->setRange(0, 0);
     m_seekBar->setToolTip("Seek");
+    m_seekBar->installEventFilter(this);
 
     auto *volIcon  = new QLabel("🔊", this);
     m_volumeSlider = new QSlider(Qt::Horizontal, this);
@@ -277,11 +278,8 @@ void MainWindow::setupUi()
         m_settingsWindow->openPage(SettingsWindow::PageSpectrum);
     });
 
-
-    connect(m_seekBar, &QSlider::sliderPressed, this, [this]{
-        m_seekBarBeingDragged = true;
-    });
     connect(m_seekBar, &QSlider::sliderReleased, this, [this]{
+        qDebug() << "sliderReleased, dragging was:" << m_seekBarBeingDragged << "setting false";
         m_seekBarBeingDragged = false;
         m_gst->seek(m_seekBar->value());
     });
@@ -460,8 +458,9 @@ void MainWindow::onTrackChanged(int index)
 {
     m_currentPlaylistRow = index;
     m_playlistView->setCurrentRow(index);
-
-
+    m_seekBar->setRange(0, 0);
+    m_seekBar->setValue(0);
+    m_timeLabel->setText("0:00 / 0:00");
 
     const PlaylistEntry *e = m_playlistView->entryForItem(
         m_playlistView->currentItem());
@@ -499,14 +498,21 @@ void MainWindow::onPlayPauseClicked()
 
 void MainWindow::onDurationChanged(qint64 duration)
 {
+    qDebug() << "durationChanged:" << duration;
     m_seekBar->setRange(0, static_cast<int>(duration));
 }
 
 void MainWindow::onPositionChanged(qint64 position)
 {
     if (!m_seekBarBeingDragged) {
-        m_seekBar->setValue(static_cast<int>(position));
-        m_timeLabel->setText(formatMs(position) + " / " + formatMs(m_gst->duration()));
+        qint64 dur = m_gst->duration();
+        if (dur > 0 && m_seekBar->maximum() != static_cast<int>(dur)) {
+            m_seekBar->setRange(0, static_cast<int>(dur));
+        }
+        if (m_seekBar->maximum() > 0) {
+            m_seekBar->setValue(static_cast<int>(position));
+        }
+        m_timeLabel->setText(formatMs(position) + " / " + formatMs(dur));
     }
 }
 /*
@@ -689,13 +695,36 @@ void MainWindow::closeEvent(QCloseEvent *event)
 }
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == m_seekBar) {
+        if (event->type() == QEvent::MouseButtonPress) {
+            QMouseEvent *me = static_cast<QMouseEvent*>(event);
+            if (me->button() == Qt::LeftButton) {
+                qDebug() << "eventFilter press, dragging was:" << m_seekBarBeingDragged;
+                double ratio = static_cast<double>(me->x()) / m_seekBar->width();
+                int value = m_seekBar->minimum() +
+                            ratio * (m_seekBar->maximum() - m_seekBar->minimum());
+                m_seekBarBeingDragged = true;
+                qDebug() << "dragging set true";
+                m_seekBar->setValue(value);
+                return false;
+            }
+        }
+        if (event->type() == QEvent::MouseButtonRelease) {
+            qDebug() << "eventFilter release fired, dragging:" << m_seekBarBeingDragged;
+            m_seekBarBeingDragged = false;
+            m_gst->seek(m_seekBar->value());
+            return false;
+        }
+    }
+
     if (event->type() == QEvent::MouseButtonDblClick) {
         QPushButton *btn = qobject_cast<QPushButton *>(watched);
         if (btn && btn->property("albumId").isValid()) {
             onAlbumDoubleClicked(btn);
-            return true; // consume the event — prevents the follow-up clicked() signal
+            return true;
         }
     }
+
     return QMainWindow::eventFilter(watched, event);
 }
 void MainWindow::playTrack(const QString &filePath)

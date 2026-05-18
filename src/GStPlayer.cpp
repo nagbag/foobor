@@ -165,7 +165,7 @@ void GstPlayer::seek(qint64 ms)
 {
     if (m_playbin)
         gst_element_seek_simple(m_playbin, GST_FORMAT_TIME,
-                                GstSeekFlags(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT),
+                                GstSeekFlags(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
                                 ms * GST_MSECOND);
 }
 
@@ -258,9 +258,7 @@ gboolean GstPlayer::busCallback(GstBus *, GstMessage *msg, gpointer data)
                 self->m_nextIndex    = -1;
                 self->m_aboutToFinishFired = false;
                 emit self->trackChanged(self->m_currentIndex);
-                // duration of new track becomes available shortly after
             } else {
-                // End of playlist
                 emit self->playingChanged(false);
             }
         }, Qt::QueuedConnection);
