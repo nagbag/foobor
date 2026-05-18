@@ -43,6 +43,7 @@ void GstPlayer::buildPipeline()
     gst_caps_unref(caps);
     gst_app_sink_set_drop(GST_APP_SINK(m_appsink), TRUE);      // don't block
     gst_app_sink_set_max_buffers(GST_APP_SINK(m_appsink), 2);
+    g_object_set(m_appsink, "blocksize", (guint)(44100 / 60 * 2 * sizeof(float)), nullptr);
     g_object_set(m_appsink, "emit-signals", TRUE, nullptr);
     g_signal_connect(m_appsink, "new-sample", G_CALLBACK(newSample), this);
 
@@ -55,12 +56,20 @@ void GstPlayer::buildPipeline()
     GstElement *queue1    = gst_element_factory_make("queue",          "q_audio");
     GstElement *audioSink = gst_element_factory_make("autoaudiosink",  "audio_out");
     GstElement *queue2    = gst_element_factory_make("queue",          "q_spectrum");
+
+    g_object_set(queue2, "max-size-time",    (guint64)0, nullptr);
+    g_object_set(queue2, "max-size-buffers", (guint)1,   nullptr);
+    g_object_set(queue2, "max-size-bytes",   (guint)0,   nullptr);
+
     GstElement *convert   = gst_element_factory_make("audioconvert",   "conv");
-    GstElement *resample  = gst_element_factory_make("audioresample",  "resamp");
+    GstElement *resample  = gst_element_factory_make("audioresample",   "resamp");
+    GstElement *split     = gst_element_factory_make("audiobuffersplit","split");
+    g_object_set(split, "output-buffer-duration-n", (gint)1,  nullptr);
+    g_object_set(split, "output-buffer-duration-d", (gint)165, nullptr);
 
     GstElement *bin = gst_bin_new("audio_bin");
     gst_bin_add_many(GST_BIN(bin),
-                     tee, queue1, audioSink, queue2, convert, resample, m_appsink, nullptr);
+                     tee, queue1, audioSink, queue2, convert, resample, split, m_appsink, nullptr);
 
     // tee → queue1 → autoaudiosink
     gst_element_link(tee,    queue1);
@@ -70,7 +79,9 @@ void GstPlayer::buildPipeline()
     gst_element_link(tee,     queue2);
     gst_element_link(queue2,  convert);
     gst_element_link(convert, resample);
-    gst_element_link(resample, m_appsink);
+    gst_element_link(resample, split);
+    gst_element_link(split,    m_appsink);
+
 
     // Ghost pad so playbin can connect to the bin
     GstPad *teeSinkPad = gst_element_get_static_pad(tee, "sink");

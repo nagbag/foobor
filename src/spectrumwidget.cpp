@@ -3,6 +3,8 @@
 #include <QLinearGradient>
 #include <QSettings>
 #include <algorithm>
+#include <QDateTime>
+#include <QDebug>
 
 SpectrumWidget::SpectrumWidget(QWidget *parent)
     : QWidget(parent)
@@ -128,6 +130,14 @@ void SpectrumWidget::loadSettings()
 
 void SpectrumWidget::onSpectrumReady(QVector<float> left, QVector<float> right)
 {
+    static int count = 0;
+    static qint64 startMs = QDateTime::currentMSecsSinceEpoch();
+    if (++count % 100 == 0) {
+        qint64 elapsed = QDateTime::currentMSecsSinceEpoch() - startMs;
+        qDebug() << "avg spectrum rate:" << (100.0 * 1000.0 / elapsed) << "Hz";
+        startMs = QDateTime::currentMSecsSinceEpoch();
+        count = 0;
+    }
     for (int i = 0; i < m_bandCount; ++i) {
         m_targetLeft[i]  = left[i];
         m_targetRight[i] = right[i];
