@@ -279,7 +279,6 @@ void MainWindow::setupUi()
     });
 
     connect(m_seekBar, &QSlider::sliderReleased, this, [this]{
-        qDebug() << "sliderReleased, dragging was:" << m_seekBarBeingDragged << "setting false";
         m_seekBarBeingDragged = false;
         m_gst->seek(m_seekBar->value());
     });
@@ -469,7 +468,6 @@ void MainWindow::onTrackChanged(int index)
         QtConcurrent::run([this, artPath]() {
             QElapsedTimer t; t.start();
             QImage img(artPath);
-            qDebug() << "Image load took" << t.elapsed() << "ms";
             if (img.isNull()) return;
             QMetaObject::invokeMethod(this, [this, img]() {
                 QPixmap px = QPixmap::fromImage(img);
@@ -498,7 +496,6 @@ void MainWindow::onPlayPauseClicked()
 
 void MainWindow::onDurationChanged(qint64 duration)
 {
-    qDebug() << "durationChanged:" << duration;
     m_seekBar->setRange(0, static_cast<int>(duration));
 }
 
@@ -699,18 +696,15 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         if (event->type() == QEvent::MouseButtonPress) {
             QMouseEvent *me = static_cast<QMouseEvent*>(event);
             if (me->button() == Qt::LeftButton) {
-                qDebug() << "eventFilter press, dragging was:" << m_seekBarBeingDragged;
                 double ratio = static_cast<double>(me->x()) / m_seekBar->width();
                 int value = m_seekBar->minimum() +
                             ratio * (m_seekBar->maximum() - m_seekBar->minimum());
                 m_seekBarBeingDragged = true;
-                qDebug() << "dragging set true";
                 m_seekBar->setValue(value);
                 return false;
             }
         }
         if (event->type() == QEvent::MouseButtonRelease) {
-            qDebug() << "eventFilter release fired, dragging:" << m_seekBarBeingDragged;
             m_seekBarBeingDragged = false;
             m_gst->seek(m_seekBar->value());
             return false;

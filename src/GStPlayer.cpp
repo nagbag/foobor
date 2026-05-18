@@ -64,8 +64,7 @@ void GstPlayer::buildPipeline()
     GstElement *convert   = gst_element_factory_make("audioconvert",   "conv");
     GstElement *resample  = gst_element_factory_make("audioresample",   "resamp");
     m_split = gst_element_factory_make("audiobuffersplit","split");
-    g_object_set(m_split, "output-buffer-duration-n", (gint)1,  nullptr);
-    g_object_set(m_split, "output-buffer-duration-d", (gint)60, nullptr);
+    gst_util_set_object_arg(G_OBJECT(m_split), "output-buffer-duration", "1/60");
 
     GstElement *bin = gst_bin_new("audio_bin");
     gst_bin_add_many(GST_BIN(bin),
@@ -208,9 +207,6 @@ qint64 GstPlayer::duration() const
 void GstPlayer::aboutToFinish(GstElement *playbin, gpointer data)
 {
     GstPlayer *self = static_cast<GstPlayer*>(data);
-    qDebug() << "aboutToFinish fired, index:" << self->m_currentIndex
-             << "firedFlag:" << self->m_aboutToFinishFired
-             << "nextIndex:" << self->m_nextIndex;
 
     // Always queue the next URI — playbin needs it set here regardless
     int toQueue = (self->m_nextIndex >= 0)
@@ -222,7 +218,6 @@ void GstPlayer::aboutToFinish(GstElement *playbin, gpointer data)
     self->m_nextIndex = toQueue;
     QByteArray uri = QUrl::fromLocalFile(self->m_playlist[toQueue])
                          .toString().toUtf8();
-    qDebug() << "queuing track:" << toQueue << uri;
     g_object_set(playbin, "uri", uri.constData(), nullptr);
     self->m_aboutToFinishFired = true;
 }
@@ -281,8 +276,6 @@ gboolean GstPlayer::busCallback(GstBus *, GstMessage *msg, gpointer data)
     }
     case GST_MESSAGE_STREAM_START:
         QMetaObject::invokeMethod(self, [self]{
-            qDebug() << "STREAM_START, currentIndex:" << self->m_currentIndex
-                     << "nextIndex:" << self->m_nextIndex;
             if (self->m_nextIndex >= 0) {
                 self->m_currentIndex = self->m_nextIndex;
                 self->m_nextIndex    = -1;
@@ -298,6 +291,6 @@ gboolean GstPlayer::busCallback(GstBus *, GstMessage *msg, gpointer data)
 void GstPlayer::setSpectrumRate(int hz)
 {
     if (!m_split || hz < 1) return;
-    g_object_set(m_split, "output-buffer-duration-n", (gint)1,  nullptr);
-    g_object_set(m_split, "output-buffer-duration-d", (gint)hz, nullptr);
+    QString frac = QString("1/%1").arg(hz);
+    gst_util_set_object_arg(G_OBJECT(m_split), "output-buffer-duration", frac.toUtf8().constData());
 }
