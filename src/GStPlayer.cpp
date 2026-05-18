@@ -208,16 +208,23 @@ qint64 GstPlayer::duration() const
 void GstPlayer::aboutToFinish(GstElement *playbin, gpointer data)
 {
     GstPlayer *self = static_cast<GstPlayer*>(data);
-    if (self->m_aboutToFinishFired) return;
-    self->m_aboutToFinishFired = true;
+    qDebug() << "aboutToFinish fired, index:" << self->m_currentIndex
+             << "firedFlag:" << self->m_aboutToFinishFired
+             << "nextIndex:" << self->m_nextIndex;
 
-    int next = self->m_currentIndex + 1;
-    if (next >= self->m_playlist.size()) return;
+    // Always queue the next URI — playbin needs it set here regardless
+    int toQueue = (self->m_nextIndex >= 0)
+                      ? self->m_nextIndex
+                      : self->m_currentIndex + 1;
 
-    self->m_nextIndex = next;
-    QByteArray uri = QUrl::fromLocalFile(self->m_playlist[next])
+    if (toQueue >= self->m_playlist.size()) return;
+
+    self->m_nextIndex = toQueue;
+    QByteArray uri = QUrl::fromLocalFile(self->m_playlist[toQueue])
                          .toString().toUtf8();
+    qDebug() << "queuing track:" << toQueue << uri;
     g_object_set(playbin, "uri", uri.constData(), nullptr);
+    self->m_aboutToFinishFired = true;
 }
 
 // Called from GStreamer streaming thread when a new PCM buffer is ready.
@@ -250,17 +257,9 @@ gboolean GstPlayer::busCallback(GstBus *, GstMessage *msg, gpointer data)
 
     switch (GST_MESSAGE_TYPE(msg)) {
     case GST_MESSAGE_EOS:
-        // Gapless: if about-to-finish fired, the next URI is already set and
-        // playbin transitions automatically. We just need to update the index.
         QMetaObject::invokeMethod(self, [self]{
-            if (self->m_nextIndex >= 0) {
-                self->m_currentIndex = self->m_nextIndex;
-                self->m_nextIndex    = -1;
-                self->m_aboutToFinishFired = false;
-                emit self->trackChanged(self->m_currentIndex);
-            } else {
+            if (self->m_nextIndex < 0)
                 emit self->playingChanged(false);
-            }
         }, Qt::QueuedConnection);
         break;
 
@@ -280,6 +279,18 @@ gboolean GstPlayer::busCallback(GstBus *, GstMessage *msg, gpointer data)
         g_free(dbg);
         break;
     }
+    case GST_MESSAGE_STREAM_START:
+        QMetaObject::invokeMethod(self, [self]{
+            qDebug() << "STREAM_START, currentIndex:" << self->m_currentIndex
+                     << "nextIndex:" << self->m_nextIndex;
+            if (self->m_nextIndex >= 0) {
+                self->m_currentIndex = self->m_nextIndex;
+                self->m_nextIndex    = -1;
+                self->m_aboutToFinishFired = false;
+                emit self->trackChanged(self->m_currentIndex);
+            }
+        }, Qt::QueuedConnection);
+        break;
     default: break;
     }
     return TRUE;
