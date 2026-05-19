@@ -33,6 +33,11 @@ class PlaylistWidget : public QTreeWidget
 public:
     explicit PlaylistWidget(QWidget *parent = nullptr);
     void setEntries(const QList<PlaylistEntry> &entries);
+
+    // Insert entries at a specific logical track index (not item index,
+    // since group-header rows are skipped). Pass -1 to append.
+    void insertEntries(const QList<PlaylistEntry> &entries, int atTrackIndex);
+
     void applySettings();
     QStringList filePaths() const;
     const PlaylistEntry *entryForItem(QTreeWidgetItem *item) const;
@@ -42,11 +47,27 @@ signals:
     void trackDoubleClicked(const QString &filePath, int playlistRow);
     void settingsRequested();
 
+    // Emitted whenever entries change (replace or insert) so the caller can
+    // update the GStreamer playlist without polling.
+    void entriesChanged();
+
+    // Emitted when an album is dropped onto the playlist.
+    // albumId: the album to insert. atTrackIndex: insertion point (0-based
+    // track index, m_entries.size() means append).
+    void albumDroppedAt(int albumId, int atTrackIndex);
+
 public slots:
     void updateEntryTags(int index, QHash<QString,QString> tags);
 
 private slots:
     void saveHeaderState();
+
+protected:
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent  *event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
+    void dropEvent(QDropEvent          *event) override;
+    void paintEvent(QPaintEvent        *event) override;
 
 private:
     void rebuild();
@@ -54,9 +75,16 @@ private:
     QString resolveFormat(const QString &fmt, const PlaylistEntry &e) const;
     void contextMenuEvent(QContextMenuEvent *event) override;
 
+    // Returns the track-entry index where a drop at viewport position `pos`
+    // should insert. 0 = before first track, m_entries.size() = after last.
+    int dropTrackIndex(const QPoint &pos) const;
+
     QList<PlaylistEntry>         m_entries;
     QHash<QTreeWidgetItem*, int> m_itemToEntry;
     QList<ColumnDef>             m_columns;
     QString                      m_groupingFormat;
     bool                         m_rebuildPending = false;
+
+    // Drop indicator state
+    int  m_dropIndicatorIndex = -1; // track index, -1 = hidden
 };

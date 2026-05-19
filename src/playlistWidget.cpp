@@ -7,6 +7,16 @@
 #include <QSettings>
 #include <QRegularExpression>
 #include <QElapsedTimer>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDragLeaveEvent>
+#include <QDropEvent>
+#include <QMimeData>
+#include <QPainter>
+#include <QScrollBar>
+
+// Mime type we accept from the album grid
+static const char *kAlbumMime = "application/x-albumid";
 
 PlaylistWidget::PlaylistWidget(QWidget *parent)
     : QTreeWidget(parent)
@@ -18,12 +28,17 @@ PlaylistWidget::PlaylistWidget(QWidget *parent)
     header()->setStretchLastSection(true);
     header()->setSectionsMovable(false);
 
+    // Accept drops from external sources (album buttons).
+    // We handle all drop logic ourselves, so disable Qt's built-in DnD.
+    setAcceptDrops(true);
+    setDragDropMode(QAbstractItemView::DropOnly);
+    setDropIndicatorShown(false); // we draw our own
+
     connect(this, &QTreeWidget::itemDoubleClicked,
             this, [this](QTreeWidgetItem *item, int /*col*/) {
                 auto it = m_itemToEntry.find(item);
-                if (it == m_itemToEntry.end()) return; // header row
+                if (it == m_itemToEntry.end()) return;
                 int entryIdx = it.value();
-                // gstIndex = entryIdx (entries are tracks only, no headers)
                 emit trackDoubleClicked(m_entries[entryIdx].filePath, entryIdx);
             });
 
@@ -58,11 +73,11 @@ PlaylistWidget::PlaylistWidget(QWidget *parent)
     applySettings();
 }
 
+// ---------------------------------------------------------------------------
 void PlaylistWidget::applySettings()
 {
     QSettings s("MusicPlayer", "musicplayer");
 
-    // Read grouping — use first grouping scheme
     int grpCount = s.beginReadArray("playlist/groupings");
     if (grpCount > 0) {
         s.setArrayIndex(0);
@@ -72,12 +87,10 @@ void PlaylistWidget::applySettings()
     }
     s.endArray();
 
-    // Read columns
     m_columns.clear();
     int colCount = s.beginReadArray("playlist/columns");
     if (colCount == 0) {
         s.endArray();
-        // Defaults matching the settings UI defaults
         m_columns = {
                      { "#",        "%track%",    Qt::AlignCenter },
                      { "Title",    "%title%",    Qt::AlignLeft   },
@@ -103,12 +116,32 @@ void PlaylistWidget::applySettings()
     rebuild();
 }
 
+// ---------------------------------------------------------------------------
 void PlaylistWidget::setEntries(const QList<PlaylistEntry> &entries)
 {
     m_entries = entries;
     rebuild();
+    emit entriesChanged();
 }
 
+// ---------------------------------------------------------------------------
+// Insert `entries` so the first new entry lands at track index `atTrackIndex`.
+// Pass -1 (or any value >= m_entries.size()) to append.
+void PlaylistWidget::insertEntries(const QList<PlaylistEntry> &entries, int atTrackIndex)
+{
+    if (entries.isEmpty()) return;
+
+    if (atTrackIndex < 0 || atTrackIndex >= m_entries.size())
+        m_entries.append(entries);
+    else
+        for (int i = entries.size() - 1; i >= 0; --i)
+            m_entries.insert(atTrackIndex, entries[i]);
+
+    rebuild();
+    emit entriesChanged();
+}
+
+// ---------------------------------------------------------------------------
 QStringList PlaylistWidget::filePaths() const
 {
     QStringList paths;
@@ -136,8 +169,6 @@ void PlaylistWidget::setCurrentRow(int gstIndex)
 }
 
 // ---------------------------------------------------------------------------
-
-
 void PlaylistWidget::rebuild()
 {
     QElapsedTimer timer; timer.start();
@@ -146,7 +177,6 @@ void PlaylistWidget::rebuild()
     m_itemToEntry.clear();
     fprintf(stderr, "clear took %lld ms\n", timer.elapsed()); timer.restart();
 
-    // Build columns from m_columns
     setColumnCount(m_columns.size());
     QStringList headers;
     for (const ColumnDef &cd : m_columns)
@@ -156,7 +186,6 @@ void PlaylistWidget::rebuild()
     for (int i = 0; i < m_columns.size(); ++i)
         header()->setSectionResizeMode(i, QHeaderView::Interactive);
 
-    // Restore saved header state
     QSettings s("MusicPlayer", "musicplayer");
     QByteArray state = s.value("playlist/headerState").toByteArray();
     if (!state.isEmpty())
@@ -164,7 +193,7 @@ void PlaylistWidget::rebuild()
 
     header()->setSectionsMovable(true);
 
-    if (m_entries.isEmpty()) return;
+    if (m_entries.isEmpty()) { setUpdatesEnabled(true); return; }
 
     QString lastGroup;
     for (int i = 0; i < m_entries.size(); ++i) {
@@ -201,12 +230,12 @@ void PlaylistWidget::rebuild()
     fprintf(stderr, "setUpdatesEnabled took %lld ms\n", timer.elapsed());
 }
 
+// ---------------------------------------------------------------------------
 QString PlaylistWidget::resolveFormat(const QString &fmt, const PlaylistEntry &e) const
 {
     TitleFormatTrack t = TitleFormatTrack::fromEntry(e);
     return TitleFormatter::evaluate(fmt, t);
 }
-
 
 void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event)
 {
@@ -215,13 +244,12 @@ void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event)
     connect(settingsAct, &QAction::triggered, this, &PlaylistWidget::settingsRequested);
     menu.exec(event->globalPos());
 }
+
 void PlaylistWidget::updateEntryTags(int index, QHash<QString,QString> tags)
 {
     if (index < 0 || index >= m_entries.size()) return;
     m_entries[index].extraTags = tags;
 
-    // If grouping format uses an extra tag, a full rebuild is needed;
-    // otherwise just refresh the row text.
     bool groupingUsesExtraTag = false;
     for (const QString &key : tags.keys()) {
         if (m_groupingFormat.contains("%" + key + "%")) {
@@ -230,7 +258,6 @@ void PlaylistWidget::updateEntryTags(int index, QHash<QString,QString> tags)
         }
     }
     if (groupingUsesExtraTag) {
-        // Don't rebuild immediately — schedule a single rebuild
         if (!m_rebuildPending) {
             m_rebuildPending = true;
             QMetaObject::invokeMethod(this, [this]{
@@ -255,8 +282,160 @@ void PlaylistWidget::refreshRow(int entryIndex)
         }
     }
 }
+
 void PlaylistWidget::saveHeaderState()
 {
     QSettings s("MusicPlayer", "musicplayer");
     s.setValue("playlist/headerState", header()->saveState());
+}
+
+// ---------------------------------------------------------------------------
+// Drag & drop — accepting album drags from the album grid
+// ---------------------------------------------------------------------------
+
+void PlaylistWidget::dragEnterEvent(QDragEnterEvent *event)
+{
+    if (event->mimeData()->hasFormat(kAlbumMime)) {
+        event->acceptProposedAction();
+        m_dropIndicatorIndex = dropTrackIndex(event->pos());
+        viewport()->update();
+    } else {
+        QTreeWidget::dragEnterEvent(event);
+    }
+}
+
+void PlaylistWidget::dragMoveEvent(QDragMoveEvent *event)
+{
+    if (event->mimeData()->hasFormat(kAlbumMime)) {
+        event->acceptProposedAction();
+        int idx = dropTrackIndex(event->pos());
+        if (idx != m_dropIndicatorIndex) {
+            m_dropIndicatorIndex = idx;
+            viewport()->update();
+        }
+    } else {
+        QTreeWidget::dragMoveEvent(event);
+    }
+}
+
+void PlaylistWidget::dragLeaveEvent(QDragLeaveEvent *event)
+{
+    m_dropIndicatorIndex = -1;
+    viewport()->update();
+    QTreeWidget::dragLeaveEvent(event);
+}
+
+void PlaylistWidget::dropEvent(QDropEvent *event)
+{
+    if (!event->mimeData()->hasFormat(kAlbumMime)) {
+        QTreeWidget::dropEvent(event);
+        return;
+    }
+
+    m_dropIndicatorIndex = -1;
+    viewport()->update();
+
+    // The actual track insertion is handled by MainWindow which owns the DB.
+    // We re-emit the drop information via a custom signal carried through
+    // the mime data. MainWindow connects to albumDropped (declared below).
+    // --- simpler approach: let MainWindow connect to a signal we emit here.
+
+    bool ok = false;
+    int albumId = event->mimeData()->data(kAlbumMime).toInt(&ok);
+    if (!ok) { event->ignore(); return; }
+
+    int trackIdx = dropTrackIndex(event->pos());
+    event->acceptProposedAction();
+
+    emit albumDroppedAt(albumId, trackIdx);
+}
+
+// ---------------------------------------------------------------------------
+// Returns the track-entry index (0 … m_entries.size()) at which a drop at
+// viewport position `pos` should insert. We find the item under the cursor
+// and, depending on whether the cursor is in the top or bottom half of the
+// row, insert before or after that item's track index.
+int PlaylistWidget::dropTrackIndex(const QPoint &pos) const
+{
+    if (m_entries.isEmpty()) return 0;
+
+    QTreeWidgetItem *item = itemAt(pos);
+    if (!item) {
+        // Below all items → append
+        return m_entries.size();
+    }
+
+    // Is it a group-header row (not in m_itemToEntry)?
+    auto it = m_itemToEntry.constFind(item);
+    if (it == m_itemToEntry.constEnd()) {
+        // It's a header. Insert before the first track that follows this header.
+        // Walk downwards until we find a track item.
+        int topIdx = indexOfTopLevelItem(item);
+        for (int i = topIdx + 1; i < topLevelItemCount(); ++i) {
+            QTreeWidgetItem *candidate = topLevelItem(i);
+            auto cit = m_itemToEntry.constFind(candidate);
+            if (cit != m_itemToEntry.constEnd())
+                return cit.value();
+        }
+        return m_entries.size();
+    }
+
+    int trackIdx = it.value();
+    QRect rect   = visualItemRect(item);
+    // Bottom half of the row → insert after this track
+    if (pos.y() >= rect.top() + rect.height() / 2)
+        return trackIdx + 1;
+    return trackIdx;
+}
+
+// ---------------------------------------------------------------------------
+// Custom drop-indicator line drawn over the viewport
+void PlaylistWidget::paintEvent(QPaintEvent *event)
+{
+    QTreeWidget::paintEvent(event);
+
+    if (m_dropIndicatorIndex < 0) return;
+
+    // Find the y coordinate for the indicator line.
+    // If index == 0 → top of the first item.
+    // If index == m_entries.size() → bottom of the last item.
+    int y = -1;
+
+    if (m_entries.isEmpty()) {
+        y = 0;
+    } else if (m_dropIndicatorIndex >= m_entries.size()) {
+        // Find the last track item
+        for (auto it = m_itemToEntry.cbegin(); it != m_itemToEntry.cend(); ++it) {
+            if (it.value() == m_entries.size() - 1) {
+                QRect r = visualItemRect(it.key());
+                y = r.bottom();
+                break;
+            }
+        }
+    } else {
+        // Find the item whose track index == m_dropIndicatorIndex
+        for (auto it = m_itemToEntry.cbegin(); it != m_itemToEntry.cend(); ++it) {
+            if (it.value() == m_dropIndicatorIndex) {
+                y = visualItemRect(it.key()).top();
+                break;
+            }
+        }
+    }
+
+    if (y < 0) return;
+
+    QPainter p(viewport());
+    p.setPen(QPen(QColor(255, 255, 255, 180), 2));
+    p.drawLine(0, y, viewport()->width(), y);
+
+    // Small triangular nubs at each end
+    const int nub = 5;
+    p.setBrush(QColor(255, 255, 255, 180));
+    p.setPen(Qt::NoPen);
+    QPoint leftTri[3]  = { {0, y - nub}, {nub, y}, {0, y + nub} };
+    QPoint rightTri[3] = { {viewport()->width(), y - nub},
+                          {viewport()->width() - nub, y},
+                          {viewport()->width(), y + nub} };
+    p.drawPolygon(leftTri, 3);
+    p.drawPolygon(rightTri, 3);
 }

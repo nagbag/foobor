@@ -58,11 +58,15 @@ private:
     void extractColorPalette(const QPixmap &pixmap);
     void showPaletteSwatches(const QHash<QString, QColor> &swatches);
 
-    SettingsWindow *m_settingsWindow = nullptr; // new
-    QPixmap         m_currentArtPixmap; // new
+    // Loads album tracks into playlist without starting playback.
+    // Returns the list of entries that were loaded.
+    QList<PlaylistEntry> albumEntries(int albumId);
+    void selectAlbumButton(int albumId);
+
+    SettingsWindow *m_settingsWindow = nullptr;
+    QPixmap         m_currentArtPixmap;
 
     void onSettingsClicked();
-
 
     QThread   *m_tagThread  = nullptr;
     TagLoader *m_tagLoader  = nullptr;
@@ -79,7 +83,7 @@ private:
 
     bool eventFilter(QObject *watched, QEvent *event) override;
 
-    // GStreamer player (replaces QMediaPlayer + QMediaPlaylist)
+    // GStreamer player
     GstPlayer        *m_gst             = nullptr;
     SpectrumAnalyzer *m_spectrumAnalyzer = nullptr;
     SpectrumWidget   *m_spectrumWidget2  = nullptr;
@@ -100,6 +104,12 @@ private:
     // Playback state
     int   m_currentPlaylistRow   = -1;
     bool  m_seekBarBeingDragged  = false;
+
+    // Album selection / drag state
+    int      m_selectedAlbumId   = -1;   // which album button is highlighted
+    QPoint   m_dragStartPos;             // mouse-press position for drag threshold
+    int      m_dragAlbumId       = -1;   // album being dragged (-1 = none)
+    bool     m_dragInProgress    = false;
 
     // Transport bar widgets
     QPushButton *m_playPauseButton;

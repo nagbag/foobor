@@ -23,6 +23,10 @@
 #include <QThread>
 #include <QtConcurrent/QtConcurrent>
 #include <QFutureWatcher>
+#include <QDrag>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QApplication>
 
 // test commit
 
@@ -270,6 +274,14 @@ void MainWindow::setupUi()
     connect(m_playlistView, &PlaylistWidget::trackDoubleClicked,
             this, &MainWindow::onTrackDoubleClicked);
 
+    connect(m_playlistView, &PlaylistWidget::albumDroppedAt,
+            this, [this](int albumId, int atTrackIndex) {
+                QList<PlaylistEntry> entries = albumEntries(albumId);
+                m_playlistView->insertEntries(entries, atTrackIndex);
+                m_gst->setPlaylist(m_playlistView->filePaths());
+                startTagLoading();
+            });
+
     connect(m_playlistView, &PlaylistWidget::settingsRequested, this, [this]{
         m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
     });
@@ -286,7 +298,7 @@ void MainWindow::setupUi()
     m_settingsWindow = new SettingsWindow(this);
     m_settingsWindow->setSpectrumWidget(m_spectrumWidget2);
     m_settingsWindow->setGstPlayer(m_gst);
-    m_settingsWindow->setAttribute(Qt::WA_DeleteOnClose, false); // reuse, don't destroy
+    m_settingsWindow->setAttribute(Qt::WA_DeleteOnClose, false);
 
     connect(m_settingsWindow, &SettingsWindow::playlistSettingsChanged,
             m_playlistView, &PlaylistWidget::applySettings);
@@ -295,8 +307,7 @@ void MainWindow::setupUi()
             this, [this]{
                 if (!m_currentArtPixmap.isNull())
                     extractColorPalette(m_currentArtPixmap);
-    });
-
+            });
 
     restoreLayout();
 }
@@ -319,6 +330,7 @@ void MainWindow::loadAlbumCovers(const QList<Album> &albums)
         delete item;
     }
     m_albumButtons.clear();
+    m_selectedAlbumId = -1;
 
     const int cols = 4;
     int row = 0, col = 0;
@@ -333,7 +345,7 @@ void MainWindow::loadAlbumCovers(const QList<Album> &albums)
         auto *artButton = new QPushButton(cell);
         artButton->setFixedSize(120, 120);
         artButton->setFlat(true);
-        artButton->setText("♪");  // placeholder until cover loads
+        artButton->setText("♪");
         artButton->setProperty("albumId", album.id);
         artButton->installEventFilter(this);
         QObject::connect(artButton, &QPushButton::clicked, this, &MainWindow::onAlbumClicked);
@@ -367,55 +379,26 @@ void MainWindow::loadAlbumCovers(const QList<Album> &albums)
 }
 
 // ---------------------------------------------------------------------------
-void MainWindow::onArtistSelected(int listRow)
+// Helper: highlight the selected album button and clear the previous one.
+void MainWindow::selectAlbumButton(int albumId)
 {
-    if (listRow < 0) return;
-    int artistId = m_artistList->item(listRow)->data(Qt::UserRole).toInt();
-
-    QElapsedTimer t; t.start();
-    const QList<Album> albums = m_db->albumsByArtist(artistId);
-    fprintf(stderr, "DB albumsByArtist took %lld ms\n", t.elapsed()); t.restart();
-
-    loadAlbumCovers(albums);
-    fprintf(stderr, "loadAlbumCovers took %lld ms\n", t.elapsed()); t.restart();
-
-    QList<PlaylistEntry> entries;
-    const QString artistName = m_db->artistById(artistId).name;
-    for (const Album &album : albums) {
-        for (const Track &t : m_db->tracksByAlbum(album.id)) {
-            PlaylistEntry e;
-            e.filePath    = t.filePath;
-            e.artPath     = album.artPath;
-            e.title       = t.title;
-            e.artist      = artistName;
-            e.album       = album.title;
-            e.genre       = album.genre;
-            e.trackNumber = t.trackNumber;
-            e.discNumber  = t.discNumber;
-            e.durationMs  = t.durationMs;
-            e.year        = album.year;
-            e.playCount   = t.playCount;
-            entries << e;
-        }
+    // Clear previous selection
+    if (m_selectedAlbumId != -1) {
+        auto it = m_albumButtons.find(m_selectedAlbumId);
+        if (it != m_albumButtons.end())
+            it.value()->setStyleSheet("");
     }
-    fprintf(stderr, "building entries took %lld ms\n", t.elapsed()); t.restart();
-    m_playlistView->setEntries(entries);
-    fprintf(stderr, "setEntries took %lld ms\n", t.elapsed()); t.restart();
-    m_gst->setPlaylist(m_playlistView->filePaths());
-    fprintf(stderr, "setPlaylist took %lld ms\n", t.elapsed()); t.restart();
-    startTagLoading();
-    fprintf(stderr, "startTagLoading took %lld ms\n", t.elapsed());
+    m_selectedAlbumId = albumId;
+    auto it = m_albumButtons.find(albumId);
+    if (it != m_albumButtons.end())
+        it.value()->setStyleSheet(
+            "QPushButton { border: 2px solid rgba(255,255,255,0.75); border-radius: 4px; }");
 }
 
 // ---------------------------------------------------------------------------
-void MainWindow::onAlbumClicked()
+// Helper: build PlaylistEntry list for an album without touching the widget.
+QList<PlaylistEntry> MainWindow::albumEntries(int albumId)
 {
-    // no-op — single click does nothing now
-}
-
-void MainWindow::onAlbumDoubleClicked(QPushButton *btn)
-{
-    int albumId = btn->property("albumId").toInt();
     Album album = m_db->albumById(albumId);
     QString artistName = m_db->artistById(album.artistId).name;
 
@@ -435,6 +418,76 @@ void MainWindow::onAlbumDoubleClicked(QPushButton *btn)
         e.playCount   = t.playCount;
         entries << e;
     }
+    return entries;
+}
+
+// ---------------------------------------------------------------------------
+void MainWindow::onArtistSelected(int listRow)
+{
+    if (listRow < 0) return;
+    int artistId = m_artistList->item(listRow)->data(Qt::UserRole).toInt();
+
+    QElapsedTimer t; t.start();
+    const QList<Album> albums = m_db->albumsByArtist(artistId);
+    fprintf(stderr, "DB albumsByArtist took %lld ms\n", t.elapsed()); t.restart();
+
+    loadAlbumCovers(albums);
+    fprintf(stderr, "loadAlbumCovers took %lld ms\n", t.elapsed()); t.restart();
+
+    QList<PlaylistEntry> entries;
+    const QString artistName = m_db->artistById(artistId).name;
+    for (const Album &album : albums) {
+        for (const Track &tr : m_db->tracksByAlbum(album.id)) {
+            PlaylistEntry e;
+            e.filePath    = tr.filePath;
+            e.artPath     = album.artPath;
+            e.title       = tr.title;
+            e.artist      = artistName;
+            e.album       = album.title;
+            e.genre       = album.genre;
+            e.trackNumber = tr.trackNumber;
+            e.discNumber  = tr.discNumber;
+            e.durationMs  = tr.durationMs;
+            e.year        = album.year;
+            e.playCount   = tr.playCount;
+            entries << e;
+        }
+    }
+    fprintf(stderr, "building entries took %lld ms\n", t.elapsed()); t.restart();
+    m_playlistView->setEntries(entries);
+    fprintf(stderr, "setEntries took %lld ms\n", t.elapsed()); t.restart();
+    m_gst->setPlaylist(m_playlistView->filePaths());
+    fprintf(stderr, "setPlaylist took %lld ms\n", t.elapsed()); t.restart();
+    startTagLoading();
+    fprintf(stderr, "startTagLoading took %lld ms\n", t.elapsed());
+}
+
+// ---------------------------------------------------------------------------
+// Single click: select the album visually and load it into the playlist.
+// Does NOT start playback.
+void MainWindow::onAlbumClicked()
+{
+    if (m_dragInProgress) return; // ignore the click that fires after a drag
+
+    QPushButton *btn = qobject_cast<QPushButton *>(sender());
+    if (!btn) return;
+    int albumId = btn->property("albumId").toInt();
+
+    selectAlbumButton(albumId);
+
+    QList<PlaylistEntry> entries = albumEntries(albumId);
+    m_playlistView->setEntries(entries);
+    m_gst->setPlaylist(m_playlistView->filePaths());
+    startTagLoading();
+}
+
+// Double click: load album and start playing.
+void MainWindow::onAlbumDoubleClicked(QPushButton *btn)
+{
+    int albumId = btn->property("albumId").toInt();
+    selectAlbumButton(albumId);
+
+    QList<PlaylistEntry> entries = albumEntries(albumId);
     m_playlistView->setEntries(entries);
     m_gst->setPlaylist(m_playlistView->filePaths());
     startTagLoading();
@@ -450,9 +503,6 @@ void MainWindow::onTrackDoubleClicked(const QString &filePath, int gstIndex)
 }
 
 // ---------------------------------------------------------------------------
-
-
-// ---------------------------------------------------------------------------
 void MainWindow::onTrackChanged(int index)
 {
     m_currentPlaylistRow = index;
@@ -466,7 +516,6 @@ void MainWindow::onTrackChanged(int index)
     if (e && !e->artPath.isEmpty()) {
         QString artPath = e->artPath;
         QtConcurrent::run([this, artPath]() {
-            QElapsedTimer t; t.start();
             QImage img(artPath);
             if (img.isNull()) return;
             QMetaObject::invokeMethod(this, [this, img]() {
@@ -503,21 +552,14 @@ void MainWindow::onPositionChanged(qint64 position)
 {
     if (!m_seekBarBeingDragged) {
         qint64 dur = m_gst->duration();
-        if (dur > 0 && m_seekBar->maximum() != static_cast<int>(dur)) {
+        if (dur > 0 && m_seekBar->maximum() != static_cast<int>(dur))
             m_seekBar->setRange(0, static_cast<int>(dur));
-        }
-        if (m_seekBar->maximum() > 0) {
+        if (m_seekBar->maximum() > 0)
             m_seekBar->setValue(static_cast<int>(position));
-        }
         m_timeLabel->setText(formatMs(position) + " / " + formatMs(dur));
     }
 }
-/*
-void MainWindow::onSeekBarMoved(int value)
-{
-    m_gst->seek(value);
-}
-*/
+
 void MainWindow::onVolumeChanged(int value)
 {
     m_gst->setVolume(value);
@@ -564,7 +606,6 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
 
     QImage image = pixmap.toImage().convertToFormat(QImage::Format_ARGB32);
 
-
     QFuture<QHash<QString, QColor>> future = QtConcurrent::run([image]() {
         QElapsedTimer t; t.start();
         auto result = PaletteGenerator::generateSwatches(image, 12);
@@ -587,7 +628,6 @@ void MainWindow::onPaletteReady(const QHash<QString, QColor> &swatchMap)
     auto colorFor = [&](const QString &uiKey) -> QColor {
         return swatchMap.value(themeMap.value(uiKey, "DarkMuted"), QColor("#333"));
     };
-
 
     QColor elementColor  = colorFor("elements");
     QColor transportBg   = colorFor("transport");
@@ -629,10 +669,13 @@ void MainWindow::onPaletteReady(const QHash<QString, QColor> &swatchMap)
     m_albumScroll->viewport()->setStyleSheet("background: transparent;");
     m_albumGrid->setStyleSheet("background: transparent;");
 
+    // Re-apply selection highlight if an album is selected (palette change
+    // wipes button stylesheets via the parent widget cascade).
+    if (m_selectedAlbumId != -1)
+        selectAlbumButton(m_selectedAlbumId);
+
     showPaletteSwatches(swatchMap);
-
     m_settingsWindow->updateSwatches(swatchMap);
-
     m_bgWidget->setColors(
         swatchMap.value("DarkVibrant"),
         swatchMap.value("Vibrant"),
@@ -656,6 +699,7 @@ void MainWindow::showPaletteSwatches(const QHash<QString, QColor> &swatches)
 }
 
 void MainWindow::rebuildGstPlaylist() {}  // unused stub
+
 void MainWindow::saveLayout()
 {
     QSettings s("MusicPlayer", "musicplayer");
@@ -673,7 +717,7 @@ void MainWindow::restoreLayout()
     if (s.contains("geometry"))
         restoreGeometry(s.value("geometry").toByteArray());
     else
-        resize(1400, 900); // sensible default on first run
+        resize(1400, 900);
     if (s.contains("m_mainSplit"))        m_mainSplit->restoreState(s.value("m_mainSplit").toByteArray());
     if (s.contains("topSplit"))         m_topSplit->restoreState(s.value("topSplit").toByteArray());
     if (s.contains("bottomSplit"))      m_bottomSplit->restoreState(s.value("bottomSplit").toByteArray());
@@ -690,8 +734,11 @@ void MainWindow::closeEvent(QCloseEvent *event)
     saveLayout();
     QMainWindow::closeEvent(event);
 }
+
+// ---------------------------------------------------------------------------
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
+    // ── Seek bar ────────────────────────────────────────────────────────────
     if (watched == m_seekBar) {
         if (event->type() == QEvent::MouseButtonPress) {
             QMouseEvent *me = static_cast<QMouseEvent*>(event);
@@ -711,16 +758,76 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         }
     }
 
-    if (event->type() == QEvent::MouseButtonDblClick) {
-        QPushButton *btn = qobject_cast<QPushButton *>(watched);
-        if (btn && btn->property("albumId").isValid()) {
-            onAlbumDoubleClicked(btn);
-            return true;
+    // ── Album buttons ────────────────────────────────────────────────────────
+    QPushButton *btn = qobject_cast<QPushButton *>(watched);
+    if (btn && btn->property("albumId").isValid()) {
+        const int albumId = btn->property("albumId").toInt();
+
+        if (event->type() == QEvent::MouseButtonPress) {
+            QMouseEvent *me = static_cast<QMouseEvent*>(event);
+            if (me->button() == Qt::LeftButton) {
+                m_dragStartPos  = me->pos();
+                m_dragAlbumId   = albumId;
+                m_dragInProgress = false;
+            }
+            return false; // let Qt continue to handle press normally
+        }
+
+        if (event->type() == QEvent::MouseMove) {
+            QMouseEvent *me = static_cast<QMouseEvent*>(event);
+            if ((me->buttons() & Qt::LeftButton) && m_dragAlbumId == albumId) {
+                if (!m_dragInProgress &&
+                    (me->pos() - m_dragStartPos).manhattanLength()
+                        >= QApplication::startDragDistance())
+                {
+                    m_dragInProgress = true;
+
+                    // Build mime data carrying the album id
+                    auto *mime = new QMimeData;
+                    mime->setData("application/x-albumid",
+                                  QByteArray::number(albumId));
+
+                    // Drag pixmap: use the button's current icon or a plain square
+                    QPixmap dragPm;
+                    if (!btn->icon().isNull())
+                        dragPm = btn->icon().pixmap(64, 64);
+                    else {
+                        dragPm = QPixmap(64, 64);
+                        dragPm.fill(QColor(80, 80, 80));
+                    }
+
+                    auto *drag = new QDrag(btn);
+                    drag->setMimeData(mime);
+                    drag->setPixmap(dragPm);
+                    drag->setHotSpot(QPoint(dragPm.width() / 2, dragPm.height() / 2));
+
+                    // exec() is blocking; the click signal will fire after it
+                    // returns, but m_dragInProgress will still be true so
+                    // onAlbumClicked() will ignore it. We reset the flag after.
+                    drag->exec(Qt::CopyAction);
+                    m_dragInProgress = false;
+                    m_dragAlbumId    = -1;
+                    return true; // swallow the move event
+                }
+            }
+            return false;
+        }
+
+        if (event->type() == QEvent::MouseButtonDblClick) {
+            QMouseEvent *me = static_cast<QMouseEvent*>(event);
+            if (me->button() == Qt::LeftButton) {
+                m_dragAlbumId    = -1;
+                m_dragInProgress = false;
+                onAlbumDoubleClicked(btn);
+                return true;
+            }
         }
     }
 
     return QMainWindow::eventFilter(watched, event);
 }
+
+// ---------------------------------------------------------------------------
 void MainWindow::playTrack(const QString &filePath)
 {
     QStringList paths = m_playlistView->filePaths();
@@ -729,6 +836,7 @@ void MainWindow::playTrack(const QString &filePath)
     m_gst->playIndex(idx);
     m_playPauseButton->setText("⏸");
 }
+
 void MainWindow::startTagLoading()
 {
     QStringList paths = m_playlistView->filePaths();
@@ -736,6 +844,7 @@ void MainWindow::startTagLoading()
         m_tagLoader->load(paths);
     });
 }
+
 void MainWindow::onCoverReady(int albumId, const QImage &image)
 {
     auto it = m_albumButtons.find(albumId);
@@ -746,6 +855,7 @@ void MainWindow::onCoverReady(int albumId, const QImage &image)
     btn->setIcon(QIcon(QPixmap::fromImage(image)));
     btn->setIconSize(QSize(120, 120));
 }
+
 void MainWindow::onSettingsClicked()
 {
     m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
