@@ -429,37 +429,10 @@ void MainWindow::onArtistSelected(int listRow)
 
     QElapsedTimer t; t.start();
     const QList<Album> albums = m_db->albumsByArtist(artistId);
-    fprintf(stderr, "DB albumsByArtist took %lld ms\n", t.elapsed()); t.restart();
+    fprintf(stderr, "DB albumsByArtist took %lld ms\n", t.elapsed());
 
     loadAlbumCovers(albums);
-    fprintf(stderr, "loadAlbumCovers took %lld ms\n", t.elapsed()); t.restart();
-
-    QList<PlaylistEntry> entries;
-    const QString artistName = m_db->artistById(artistId).name;
-    for (const Album &album : albums) {
-        for (const Track &tr : m_db->tracksByAlbum(album.id)) {
-            PlaylistEntry e;
-            e.filePath    = tr.filePath;
-            e.artPath     = album.artPath;
-            e.title       = tr.title;
-            e.artist      = artistName;
-            e.album       = album.title;
-            e.genre       = album.genre;
-            e.trackNumber = tr.trackNumber;
-            e.discNumber  = tr.discNumber;
-            e.durationMs  = tr.durationMs;
-            e.year        = album.year;
-            e.playCount   = tr.playCount;
-            entries << e;
-        }
-    }
-    fprintf(stderr, "building entries took %lld ms\n", t.elapsed()); t.restart();
-    m_playlistView->setEntries(entries);
-    fprintf(stderr, "setEntries took %lld ms\n", t.elapsed()); t.restart();
-    m_gst->setPlaylist(m_playlistView->filePaths());
-    fprintf(stderr, "setPlaylist took %lld ms\n", t.elapsed()); t.restart();
-    startTagLoading();
-    fprintf(stderr, "startTagLoading took %lld ms\n", t.elapsed());
+    fprintf(stderr, "loadAlbumCovers took %lld ms\n", t.elapsed());
 }
 
 // ---------------------------------------------------------------------------
