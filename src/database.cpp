@@ -188,7 +188,24 @@ bool Database::trackNeedsUpdate(const QString &filePath, qint64 mtime)
 
 QList<Artist> Database::allArtists()
 {
+
     QList<Artist> list;
+
+    // Custom new albums
+    Artist newArtistsAlbums;
+    newArtistsAlbums.id = -2;
+    newArtistsAlbums.name = "New Albums";
+    newArtistsAlbums.sortName = "";
+    list.append(newArtistsAlbums);
+
+    // Custom allartists
+    Artist allArtists;
+    allArtists.id = -1;
+    allArtists.name = "All Artists";
+    allArtists.sortName = "";
+    list.append(allArtists);
+
+
     QSqlQuery q("SELECT id, name, sort_name FROM artists ORDER BY sort_name", m_db);
     while (q.next()) {
         Artist a;
@@ -204,19 +221,32 @@ QList<Album> Database::albumsByArtist(int artistId)
 {
     QList<Album> list;
     QSqlQuery q(m_db);
-    q.prepare("SELECT id, title, year, genre, art_path FROM albums "
-              "WHERE artist_id = ? ORDER BY year, title");
-    q.addBindValue(artistId);
+
+    qDebug() << "albumsByArtist:" << artistId;
+    if (artistId == -1){ // all artists
+        q.prepare("SELECT id, artist_id, title, year, genre, art_path "
+                  "FROM albums ORDER BY artist_id, year, title");
+    }
+    else if (artistId == -2) { // new artists
+        q.prepare("SELECT id, artist_id, title, year, genre, art_path "
+                  "FROM albums ORDER BY artist_id, year, title");
+    }
+    else {
+        q.prepare("SELECT id, artist_id, title, year, genre, art_path "
+                  "FROM albums WHERE artist_id = ? ORDER BY year, title");
+        q.addBindValue(artistId);
+    }
     q.exec();
     while (q.next()) {
         Album a;
         a.id       = q.value(0).toInt();
-        a.artistId = artistId;
-        a.title    = q.value(1).toString();
-        a.year     = q.value(2).toInt();
-        a.genre    = q.value(3).toString();
-        a.artPath  = q.value(4).toString();
+        a.artistId = q.value(1).toInt();   // always from DB
+        a.title    = q.value(2).toString();
+        a.year     = q.value(3).toInt();
+        a.genre    = q.value(4).toString();
+        a.artPath  = q.value(5).toString();
         list.append(a);
+        //qDebug() << a.title;
     }
     return list;
 }

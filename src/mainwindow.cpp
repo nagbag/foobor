@@ -427,12 +427,14 @@ void MainWindow::onArtistSelected(int listRow)
     if (listRow < 0) return;
     int artistId = m_artistList->item(listRow)->data(Qt::UserRole).toInt();
 
-    QElapsedTimer t; t.start();
+    qDebug() << "onArtistSelected thinks " << artistId << "is the asrtistID";
+
+    //QElapsedTimer t; t.start();
     const QList<Album> albums = m_db->albumsByArtist(artistId);
-    fprintf(stderr, "DB albumsByArtist took %lld ms\n", t.elapsed());
+    //fprintf(stderr, "DB albumsByArtist took %lld ms\n", t.elapsed());
 
     loadAlbumCovers(albums);
-    fprintf(stderr, "loadAlbumCovers took %lld ms\n", t.elapsed());
+    //fprintf(stderr, "loadAlbumCovers took %lld ms\n", t.elapsed());
 }
 
 // ---------------------------------------------------------------------------
