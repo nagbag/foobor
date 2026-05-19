@@ -7,6 +7,9 @@
 #include <QFileInfo>
 #include <QDir>
 #include <QDateTime>
+#include <sys/stat.h>
+#include <ctime>
+#include <cerrno>
 
 Database::Database() {}
 Database::~Database() { close(); }
@@ -21,13 +24,13 @@ bool Database::open(const QString &path)
         return false;
     }
 
-    // Enable WAL mode for better performance
     QSqlQuery q(m_db);
     q.exec("PRAGMA journal_mode=WAL");
     q.exec("PRAGMA foreign_keys=ON");
 
-    createTables();
-    backfillAlbumFolderCreationDates();
+    createTables();               // this now also adds folder_creation_date column
+    refreshAllAlbumFolderDates();
+
     return true;
 }
 
@@ -257,9 +260,9 @@ QList<Album> Database::albumsByArtist(int artistId)
         q.prepare("SELECT id, artist_id, title, year, genre, art_path "
                   "FROM albums ORDER BY year DESC, title");
     }
-    else if (artistId == -2) { // new artists
+    else if (artistId == -2) { // new albums (most recent folder creation first)
         q.prepare("SELECT id, artist_id, title, year, genre, art_path "
-                  "FROM albums ORDER BY artist_id, year, title");
+                  "FROM albums ORDER BY folder_creation_date DESC NULLS LAST, title");
     }
     else {
         q.prepare("SELECT id, artist_id, title, year, genre, art_path "
@@ -278,6 +281,7 @@ QList<Album> Database::albumsByArtist(int artistId)
         list.append(a);
         //qDebug() << a.title;
     }
+    qDebug() << "albumsByArtist(-2) returning" << list.size() << "albums";
     return list;
 }
 
@@ -360,37 +364,56 @@ Artist Database::artistById(int id)
 }
 void Database::updateAlbumFolderCreationDate(int albumId)
 {
-    // 1. Get any track's file_path for this album
     QSqlQuery findTrack(m_db);
     findTrack.prepare("SELECT file_path FROM tracks WHERE album_id = ? LIMIT 1");
     findTrack.addBindValue(albumId);
-    if (!findTrack.exec() || !findTrack.next())
-        return; // no tracks yet
+    if (!findTrack.exec() || !findTrack.next()) {
+        qDebug() << "No track for album" << albumId;
+        return;
+    }
 
     QString filePath = findTrack.value(0).toString();
     QFileInfo fileInfo(filePath);
-    QDir albumDir = fileInfo.dir();          // directory containing the track
-    QFileInfo dirInfo(albumDir.absolutePath());
+    QDir albumDir = fileInfo.dir();
+    QString folderPath = albumDir.absolutePath();
 
-    // 2. Get creation time (birthTime) or fallback to last modified
-    qint64 creationTime = dirInfo.lastModified().toSecsSinceEpoch();
-    if (creationTime == 0)                  // fallback if birthTime not available
-        creationTime = dirInfo.lastModified().toSecsSinceEpoch();
+    struct stat statBuf;
+    if (stat(folderPath.toLocal8Bit().constData(), &statBuf) != 0) {
+        qWarning() << "stat() failed for folder:" << folderPath << strerror(errno);
+        return;
+    }
 
-    // 3. Update the albums table
+    qint64 creationTime = static_cast<qint64>(statBuf.st_ctime);
+    QDateTime dt = QDateTime::fromSecsSinceEpoch(creationTime);
+    qDebug() << "Album" << albumId << "folder:" << folderPath << "ctime:" << dt.toString(Qt::ISODate);
+
     QSqlQuery update(m_db);
     update.prepare("UPDATE albums SET folder_creation_date = ? WHERE id = ?");
     update.addBindValue(creationTime);
     update.addBindValue(albumId);
     update.exec();
-
-    if (update.lastError().isValid())
-        qWarning() << "updateAlbumFolderCreationDate error:" << update.lastError().text();
 }
 void Database::backfillAlbumFolderCreationDates()
 {
     QSqlQuery q(m_db);
     q.exec("SELECT id FROM albums WHERE folder_creation_date IS NULL");
+    while (q.next()) {
+        int albumId = q.value(0).toInt();
+        updateAlbumFolderCreationDate(albumId);
+    }
+}
+void Database::refreshAllAlbumFolderDates()
+{
+    qDebug() << "refreshAllAlbumFolderDates: clearing and recomputing all album folder dates";
+    // 1. Clear all existing folder creation dates
+    QSqlQuery clear(m_db);
+    clear.exec("UPDATE albums SET folder_creation_date = NULL");
+    if (clear.lastError().isValid())
+        qWarning() << "Failed to clear folder_creation_date:" << clear.lastError().text();
+
+    // 2. Recompute for every album
+    QSqlQuery q(m_db);
+    q.exec("SELECT id FROM albums");
     while (q.next()) {
         int albumId = q.value(0).toInt();
         updateAlbumFolderCreationDate(albumId);

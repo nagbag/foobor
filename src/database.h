@@ -53,6 +53,7 @@ public:
     // album creation date
     void updateAlbumFolderCreationDate(int albumId);
     void backfillAlbumFolderCreationDates();
+    void refreshAllAlbumFolderDates();
 
     // Fetch data for UI
     QList<Artist> allArtists();

@@ -11,6 +11,8 @@
 #include "settingsWindow.h"
 #include "tagLoader.h"
 #include "coverloader.h"
+#include "lyricsloader.h"
+#include "lyricswidget.h"
 
 #include <QMainWindow>
 #include <QListWidget>
@@ -56,7 +58,6 @@ private:
     void playTrack(const QString &filePath);
     void rebuildGstPlaylist();
     void extractColorPalette(const QPixmap &pixmap);
-    void showPaletteSwatches(const QHash<QString, QColor> &swatches);
 
     // Loads album tracks into playlist without starting playback.
     // Returns the list of entries that were loaded.
@@ -72,6 +73,9 @@ private:
     TagLoader *m_tagLoader  = nullptr;
     QThread     *m_coverThread  = nullptr;
     CoverLoader *m_coverLoader  = nullptr;
+
+    QThread       *m_lyricsThread   = nullptr;
+    LyricsLoader  *m_lyricsLoader   = nullptr;
 
     void startTagLoading();
     void onCoverReady(int albumId, const QImage &image);
@@ -125,9 +129,10 @@ private:
     QLayout     *m_albumGridLayout;
     QWidget     *m_spectrumWidget; // kept to avoid unused-member warning
 
-    QWidget     *m_palettePanel  = nullptr;
+    LyricsWidget   *m_lyricsWidget  = nullptr;
+    QWidget        *m_lyricsPanel   = nullptr;
+
     QHash<int, QPushButton*> m_albumButtons;
-    QWidget     *m_paletteView   = nullptr;
     PlaylistWidget *m_playlistView;
 
     // Toolbar

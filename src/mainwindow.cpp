@@ -3,6 +3,8 @@
 #include "palettegenerator.h"
 //#include "doubleClick.h"
 #include "tagLoader.h"
+#include "lyricsloader.h"
+#include "lyricswidget.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -100,6 +102,17 @@ MainWindow::MainWindow(QWidget *parent)
             m_playlistView, &PlaylistWidget::updateEntryTags,
             Qt::QueuedConnection);
 
+    m_lyricsLoader = new LyricsLoader();
+    m_lyricsThread = new QThread(this);
+    m_lyricsLoader->moveToThread(m_lyricsThread);
+    m_lyricsThread->start();
+    connect(m_lyricsLoader, &LyricsLoader::syncedLyricsReady,
+            m_lyricsWidget, &LyricsWidget::showSynced, Qt::QueuedConnection);
+    connect(m_lyricsLoader, &LyricsLoader::unsyncedLyricsReady,
+            m_lyricsWidget, &LyricsWidget::showUnsynced, Qt::QueuedConnection);
+    connect(m_lyricsLoader, &LyricsLoader::noLyricsFound,
+            m_lyricsWidget, &LyricsWidget::showNoLyrics, Qt::QueuedConnection);
+
     loadArtists();
 }
 
@@ -116,6 +129,10 @@ MainWindow::~MainWindow()
     m_coverThread->quit();
     m_coverThread->wait();
     delete m_coverLoader;
+
+    m_lyricsThread->quit();
+    m_lyricsThread->wait();
+    delete m_lyricsLoader;
 
     delete m_db;
 }
@@ -226,12 +243,9 @@ void MainWindow::setupUi()
     m_bottomSplit = new QSplitter(Qt::Horizontal, this);
     m_bottomSplit->setChildrenCollapsible(false);
 
-    m_paletteView = new QWidget;
-    m_paletteView->setLayout(new QHBoxLayout);
-    m_paletteView->layout()->setContentsMargins(4, 4, 4, 4);
-    m_paletteView->layout()->setSpacing(4);
-    m_palettePanel = makePanel("Palette", m_paletteView, this);
-    m_bottomSplit->addWidget(m_palettePanel);
+    m_lyricsWidget = new LyricsWidget(this);
+    m_lyricsPanel  = makePanel("Lyrics", m_lyricsWidget, this);
+    m_bottomSplit->addWidget(m_lyricsPanel);
 
     m_playlistView  = new PlaylistWidget(this);
     m_playlistPanel = makePanel("Playlist", m_playlistView, this);
@@ -258,7 +272,7 @@ void MainWindow::setupUi()
     m_artistPanel->setStyleSheet(defaultPanelStyle);
     m_albumPanel->setStyleSheet(defaultPanelStyle);
     m_spectrumPanel->setStyleSheet(defaultPanelStyle);
-    m_palettePanel->setStyleSheet(defaultPanelStyle);
+    m_lyricsPanel->setStyleSheet(defaultPanelStyle);
     m_playlistPanel->setStyleSheet(defaultPanelStyle);
     m_albumScroll->setStyleSheet("background: transparent;");
     m_albumScroll->viewport()->setStyleSheet("background: transparent;");
@@ -308,6 +322,9 @@ void MainWindow::setupUi()
                 if (!m_currentArtPixmap.isNull())
                     extractColorPalette(m_currentArtPixmap);
             });
+
+    connect(m_gst, &GstPlayer::positionChanged,
+            m_lyricsWidget, &LyricsWidget::setPosition, Qt::QueuedConnection);
 
     restoreLayout();
 }
@@ -486,18 +503,24 @@ void MainWindow::onTrackChanged(int index)
     m_seekBar->setValue(0);
     m_timeLabel->setText("0:00 / 0:00");
 
-    const PlaylistEntry *e = m_playlistView->entryForItem(
-        m_playlistView->currentItem());
-    if (e && !e->artPath.isEmpty()) {
-        QString artPath = e->artPath;
-        QtConcurrent::run([this, artPath]() {
-            QImage img(artPath);
-            if (img.isNull()) return;
-            QMetaObject::invokeMethod(this, [this, img]() {
-                QPixmap px = QPixmap::fromImage(img);
-                m_nowPlayingArt->setPixmap(px);
-                extractColorPalette(px);
-            }, Qt::QueuedConnection);
+    const PlaylistEntry *e = m_playlistView->entryForItem(m_playlistView->currentItem());
+    if (e) {
+        if (!e->artPath.isEmpty()) {
+            QString artPath = e->artPath;
+            QtConcurrent::run([this, artPath]() {
+                QImage img(artPath);
+                if (img.isNull()) return;
+                QMetaObject::invokeMethod(this, [this, img]() {
+                    QPixmap px = QPixmap::fromImage(img);
+                    m_nowPlayingArt->setPixmap(px);
+                    extractColorPalette(px);
+                }, Qt::QueuedConnection);
+            });
+        }
+        QString trackPath = e->filePath;
+        m_lyricsWidget->showNoLyrics();
+        QMetaObject::invokeMethod(m_lyricsLoader, [this, trackPath]{
+            m_lyricsLoader->load(trackPath);
         });
     }
 }
@@ -621,7 +644,7 @@ void MainWindow::onPaletteReady(const QHash<QString, QColor> &swatchMap)
     m_artistPanel->setStyleSheet(panelStyle);
     m_albumPanel->setStyleSheet(panelStyle);
     m_spectrumPanel->setStyleSheet(panelStyle);
-    m_palettePanel->setStyleSheet(panelStyle);
+    m_lyricsPanel->setStyleSheet(panelStyle);
     m_playlistPanel->setStyleSheet(panelStyle);
 
     m_spectrumWidget2->setColors(spectrumColor, spectrumColor.lighter(160));
@@ -649,28 +672,11 @@ void MainWindow::onPaletteReady(const QHash<QString, QColor> &swatchMap)
     if (m_selectedAlbumId != -1)
         selectAlbumButton(m_selectedAlbumId);
 
-    showPaletteSwatches(swatchMap);
     m_settingsWindow->updateSwatches(swatchMap);
     m_bgWidget->setColors(
         swatchMap.value("DarkVibrant"),
         swatchMap.value("Vibrant"),
         swatchMap.value("DarkMuted"));
-}
-
-void MainWindow::showPaletteSwatches(const QHash<QString, QColor> &swatches)
-{
-    QLayoutItem *item;
-    while ((item = m_paletteView->layout()->takeAt(0))) {
-        delete item->widget();
-        delete item;
-    }
-    for (auto it = swatches.cbegin(); it != swatches.cend(); ++it) {
-        QLabel *swatch = new QLabel;
-        swatch->setFixedSize(32, 32);
-        swatch->setStyleSheet(QString("background:%1; border-radius:4px;").arg(it.value().name()));
-        swatch->setToolTip(it.key() + "\n" + it.value().name());
-        m_paletteView->layout()->addWidget(swatch);
-    }
 }
 
 void MainWindow::rebuildGstPlaylist() {}  // unused stub

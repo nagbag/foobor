@@ -33,6 +33,7 @@ add_executable(musicplayer
     src/tagLoader.cpp src/tagLoader.h
     src/titleformat.h src/titleformat.cpp
     src/coverloader.h
+    src/lyricswidget.h src/lyricswidget.cpp src/lyricsloader.h src/lyricsloader.cpp
 )
 
 target_include_directories(musicplayer PRIVATE
