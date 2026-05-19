@@ -225,7 +225,7 @@ QList<Album> Database::albumsByArtist(int artistId)
     qDebug() << "albumsByArtist:" << artistId;
     if (artistId == -1){ // all artists
         q.prepare("SELECT id, artist_id, title, year, genre, art_path "
-                  "FROM albums ORDER BY artist_id, year, title");
+                  "FROM albums ORDER BY year DESC, title");
     }
     else if (artistId == -2) { // new artists
         q.prepare("SELECT id, artist_id, title, year, genre, art_path "
@@ -233,7 +233,7 @@ QList<Album> Database::albumsByArtist(int artistId)
     }
     else {
         q.prepare("SELECT id, artist_id, title, year, genre, art_path "
-                  "FROM albums WHERE artist_id = ? ORDER BY year, title");
+                  "FROM albums WHERE artist_id = ? ORDER BY year DESC, title");
         q.addBindValue(artistId);
     }
     q.exec();
