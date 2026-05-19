@@ -4,6 +4,9 @@
 #include <QSqlError>
 #include <QDebug>
 #include <QVariant>
+#include <QFileInfo>
+#include <QDir>
+#include <QDateTime>
 
 Database::Database() {}
 Database::~Database() { close(); }
@@ -24,6 +27,7 @@ bool Database::open(const QString &path)
     q.exec("PRAGMA foreign_keys=ON");
 
     createTables();
+    backfillAlbumFolderCreationDates();
     return true;
 }
 
@@ -90,6 +94,23 @@ void Database::createTables()
             PRIMARY KEY (playlist_id, track_id)
         )
     )");
+
+    QSqlQuery pragma(m_db);
+    pragma.exec("PRAGMA table_info(albums)");
+    bool hasFolderDate = false;
+    while (pragma.next()) {
+        if (pragma.value(1).toString() == "folder_creation_date") {
+            hasFolderDate = true;
+            break;
+        }
+    }
+    if (!hasFolderDate) {
+        QSqlQuery alter(m_db);
+        alter.exec("ALTER TABLE albums ADD COLUMN folder_creation_date INTEGER");
+        if (alter.lastError().isValid())
+            qWarning() << "Failed to add folder_creation_date:" << alter.lastError().text();
+    }
+
 
     // Indexes for common queries
     q.exec("CREATE INDEX IF NOT EXISTS idx_tracks_album  ON tracks(album_id)");
@@ -173,6 +194,15 @@ void Database::upsertTrack(const Track &t)
 
     if (q.lastError().isValid())
         qWarning() << "upsertTrack error:" << q.lastError().text();
+
+    QSqlQuery check(m_db);
+    check.prepare("SELECT folder_creation_date FROM albums WHERE id = ?");
+    check.addBindValue(t.albumId);
+    check.exec();
+    if (check.next() && check.value(0).isNull()) {
+        updateAlbumFolderCreationDate(t.albumId);
+    }
+
 }
 
 bool Database::trackNeedsUpdate(const QString &filePath, qint64 mtime)
@@ -327,4 +357,42 @@ Artist Database::artistById(int id)
         a.sortName = q.value(2).toString();
     }
     return a;
+}
+void Database::updateAlbumFolderCreationDate(int albumId)
+{
+    // 1. Get any track's file_path for this album
+    QSqlQuery findTrack(m_db);
+    findTrack.prepare("SELECT file_path FROM tracks WHERE album_id = ? LIMIT 1");
+    findTrack.addBindValue(albumId);
+    if (!findTrack.exec() || !findTrack.next())
+        return; // no tracks yet
+
+    QString filePath = findTrack.value(0).toString();
+    QFileInfo fileInfo(filePath);
+    QDir albumDir = fileInfo.dir();          // directory containing the track
+    QFileInfo dirInfo(albumDir.absolutePath());
+
+    // 2. Get creation time (birthTime) or fallback to last modified
+    qint64 creationTime = dirInfo.lastModified().toSecsSinceEpoch();
+    if (creationTime == 0)                  // fallback if birthTime not available
+        creationTime = dirInfo.lastModified().toSecsSinceEpoch();
+
+    // 3. Update the albums table
+    QSqlQuery update(m_db);
+    update.prepare("UPDATE albums SET folder_creation_date = ? WHERE id = ?");
+    update.addBindValue(creationTime);
+    update.addBindValue(albumId);
+    update.exec();
+
+    if (update.lastError().isValid())
+        qWarning() << "updateAlbumFolderCreationDate error:" << update.lastError().text();
+}
+void Database::backfillAlbumFolderCreationDates()
+{
+    QSqlQuery q(m_db);
+    q.exec("SELECT id FROM albums WHERE folder_creation_date IS NULL");
+    while (q.next()) {
+        int albumId = q.value(0).toInt();
+        updateAlbumFolderCreationDate(albumId);
+    }
 }

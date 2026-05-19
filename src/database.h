@@ -50,6 +50,10 @@ public:
     // Check if a file needs re-scanning (mtime changed)
     bool trackNeedsUpdate(const QString &filePath, qint64 mtime);
 
+    // album creation date
+    void updateAlbumFolderCreationDate(int albumId);
+    void backfillAlbumFolderCreationDates();
+
     // Fetch data for UI
     QList<Artist> allArtists();
     QList<Album>  albumsByArtist(int artistId);
