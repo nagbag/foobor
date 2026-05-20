@@ -10,7 +10,9 @@
 #include <taglib/fileref.h>
 #include <taglib/tpropertymap.h>
 
-LyricsLoader::LyricsLoader(QObject *parent) : QObject(parent) {}
+LyricsLoader::LyricsLoader(QObject *parent) : QObject(parent) {
+    qRegisterMetaType<QList<LyricLine>>("QList<LyricLine>");
+}
 
 // ---------------------------------------------------------------------------
 void LyricsLoader::load(const QString &filePath)
