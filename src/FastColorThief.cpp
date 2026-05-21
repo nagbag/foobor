@@ -8,7 +8,7 @@
 #include "FastColorThief.h"
 
 
-std::vector<color_t> quantize(std::vector<int>& histo, VBox& vbox, int color_count);
+std::vector<std::pair<color_t, int>> quantize(std::vector<int>& histo, VBox& vbox, int color_count);
 
 inline bool cmap_compare(const std::tuple<VBox, color_t>& a, const std::tuple<VBox, color_t>& b) {
     VBox box1 = std::get<0>(a);
@@ -42,10 +42,10 @@ std::tuple<std::vector<int>, color_t, color_t, bool> get_histo_cpp(uint8_t* data
             }
         }
     }
-    return {histo, min_colors, max_colors, pixel_found}; 
+    return {histo, min_colors, max_colors, pixel_found};
 }
 
-std::vector<color_t> get_palette_cpp(uint8_t* data, int width, int height, int color_count, int quality) {
+std::vector<std::pair<color_t, int>> get_palette_cpp(uint8_t* data, int width, int height, int color_count, int quality) {
     int pixel_count = width * height;
 
     auto [histo, min_colors, max_colors, pixel_found] = get_histo_cpp(data, pixel_count, quality);
@@ -170,7 +170,7 @@ std::tuple<std::optional<VBox>, std::optional<VBox>> median_cut_apply(std::vecto
             while (count2 == 0 && partialsum.count(d2 - 1) > 0 && partialsum[d2 - 1] > 0) {
                 d2 -= 1;
             }
-    
+
             if (do_cut_color == RED) {
                 vbox1.r2 = d2;
                 vbox2.r1 = vbox1.r2 + 1;
@@ -188,7 +188,7 @@ std::tuple<std::optional<VBox>, std::optional<VBox>> median_cut_apply(std::vecto
     }
     return {{}, {}};
 }
- 
+
 
 bool box_count_compare(VBox& a, VBox& b) {
     return a.count() < b.count();
@@ -230,7 +230,7 @@ void iter(PQueue<VBox, decltype(box_count_compare)>& lh, int target, std::vector
 }
 
 
-std::vector<color_t> quantize(std::vector<int>& histo, VBox& vbox, int color_count) {
+std::vector<std::pair<color_t, int>> quantize(std::vector<int>& histo, VBox& vbox, int color_count) {
     if (color_count < 2 || color_count > 256)
         throw std::runtime_error("Wrong number of max colors when quantize.");
 
@@ -247,9 +247,9 @@ std::vector<color_t> quantize(std::vector<int>& histo, VBox& vbox, int color_cou
 
     iter(pq2, color_count - pq2.size(), histo);
     pq2.sort();
-    std::vector<color_t> final_colors;
+    std::vector<std::pair<color_t, int>> final_colors;
     for (auto& vbox : pq2.get_contents()) {
-        final_colors.push_back(vbox.avg());
+        final_colors.push_back({vbox.avg(), vbox.count()});
     }
 
     // in the queue, boxes were sorted from smallest to biggest, now we want to return the most important color (=biggest box) first

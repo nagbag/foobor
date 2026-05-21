@@ -50,9 +50,14 @@ QHash<QString, QColor> PaletteGenerator::generateSwatches(const QImage &image,
     QImage rgba = image.convertToFormat(QImage::Format_RGBA8888);
     auto colors = get_palette_cpp(const_cast<uint8_t*>(rgba.constBits()), rgba.width(), rgba.height(), paletteSize, 10);
 
+    // Discard palette entries with no actual pixels — these are quantization
+    // artifacts from ColorThief splitting empty regions of colour space.
     QVector<QColor> palette;
-    for (const auto &c : colors)
-        palette.append(QColor(c[0], c[1], c[2]));
+    for (const auto &[c, count] : colors) {
+        if (count > 0)
+            palette.append(QColor(c[0], c[1], c[2]));
+    }
+
     if (palette.isEmpty()) {
         // Fallback: return a neutral grey palette
         QHash<QString, QColor> fallback;
