@@ -3,8 +3,8 @@
 A foobar2000-like music player for Linux.
 
 <div align="center">
-<img alt="" title="Mirar" src="./img/mirar.png" width="47%"/>
-<img alt="" title="Periphery" src="./img/mirar.png" width="47%"/>
+<img alt="" title="Mirar" src="./img/mirar.png" width="97%"/>
+<img alt="" title="Periphery" src="./img/periphery.png" width="97%"/>
 </div>
 
 ## Features
@@ -17,8 +17,10 @@ A foobar2000-like music player for Linux.
 - Animated background
 
 <div align="center">
-<img alt="While Playing" title="playing" src="./img/kingdom-of-giants_resumed" width="47%"/>
-<img alt="When Paused" title="paused" src="./img/kingdom-of-giants_paused" width="47%"/>
+<img alt="" title="playing" src="./img/kingdom-of-giants_resumed" width="47%"/> alt>
+    <em>While Playing</em>
+<img alt="" title="paused" src="./img/kingdom-of-giants_paused" width="47%"/> alt>
+    <em>When Paused</em>
 </div>
 
 ## Acknowledgements
