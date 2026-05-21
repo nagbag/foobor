@@ -14,13 +14,15 @@ A foobar2000-like music player for Linux.
 - Album art buttons
 - Lyric panel for synced or unsynced
 - Playlist view with resizeable, customisable columns for custom tags
-- Animated background
+- Animated background which changes based on playback state
 
 <div align="center">
-<img alt="" title="playing" src="./img/kingdom-of-giants_resumed" width="47%"/> alt>
-    <em>While Playing</em>
-<img alt="" title="paused" src="./img/kingdom-of-giants_paused" width="47%"/> alt>
-    <em>When Paused</em>
+  <table>
+    <tr>
+      <td align="center"><img src="./img/kingdom-of-giants_resumed" width="100%"/><br/><em>While Playing</em></td>
+      <td align="center"><img src="./img/kingdom-of-giants_paused" width="100%"/><br/><em>When Paused</em></td>
+    </tr>
+  </table>
 </div>
 
 ## Acknowledgements
