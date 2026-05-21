@@ -113,6 +113,23 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_lyricsLoader, &LyricsLoader::noLyricsFound,
             m_lyricsWidget, &LyricsWidget::showNoLyrics, Qt::QueuedConnection);
 
+    connect(m_settingsWindow, &SettingsWindow::hardScanRequested,
+            this, [this](const QString &folder){
+                m_statusLabel->setText("Scanning…");
+                m_db->clearAll();   // safe on main thread before scan starts
+                QMetaObject::invokeMethod(m_scanner, [this, folder]{
+                    m_scanner->scan({folder}, Scanner::HardScan);
+                });
+            });
+
+    connect(m_settingsWindow, &SettingsWindow::softScanRequested,
+            this, [this](const QString &folder){
+                m_statusLabel->setText("Scanning…");
+                QMetaObject::invokeMethod(m_scanner, [this, folder]{
+                    m_scanner->scan({folder}, Scanner::SoftScan);
+                });
+            });
+
     loadArtists();
 }
 
@@ -156,16 +173,14 @@ void MainWindow::setupUi()
 
     // ── Toolbar ─────────────────────────────────────────────────────────────
     auto *toolbar   = new QHBoxLayout();
-    m_scanButton    = new QPushButton("Scan Library Folder…", this);
-    m_refreshButton = new QPushButton("Refresh", this);
     m_statusLabel   = new QLabel("Ready", this);
-    toolbar->addWidget(m_scanButton);
-    toolbar->addWidget(m_refreshButton);
     toolbar->addWidget(m_statusLabel);
     toolbar->addStretch();
     auto *settingsBtn = new QPushButton("Settings…", this);
     toolbar->addWidget(settingsBtn);
-    connect(settingsBtn, &QPushButton::clicked, this, &MainWindow::onSettingsClicked);
+    connect(settingsBtn, &QPushButton::clicked, this, [this]{
+        m_settingsWindow->openPage(SettingsWindow::PageLibrary);
+    });
     rootLayout->addLayout(toolbar);
 
     // ── Transport bar ────────────────────────────────────────────────────────
@@ -279,8 +294,6 @@ void MainWindow::setupUi()
     m_albumGrid->setStyleSheet("background: transparent;");
 
     // ── Connections ──────────────────────────────────────────────────────────
-    connect(m_scanButton,    &QPushButton::clicked,           this, &MainWindow::onScanClicked);
-    connect(m_refreshButton, &QPushButton::clicked,           this, &MainWindow::onRefreshClicked);
     connect(m_artistList,    &QListWidget::currentRowChanged, this, &MainWindow::onArtistSelected);
     connect(m_playPauseButton, &QPushButton::clicked,         this, &MainWindow::onPlayPauseClicked);
     connect(m_volumeSlider, &QSlider::valueChanged, this, &MainWindow::onVolumeChanged);
@@ -579,15 +592,14 @@ void MainWindow::onScanClicked()
 
 void MainWindow::onFileScanned(const QString &path)
 {
-    m_statusLabel->setText("Scanning: " + path.section('/', -1));
+    m_settingsWindow->setScanProgress("Scanning: " + path.section('/', -1));
 }
 
 void MainWindow::onScanFinished(int added, int updated)
 {
-    m_scanButton->setEnabled(true);
-    m_statusLabel->setText(
-        QString("Scan complete — %1 added, %2 updated").arg(added).arg(updated));
     loadArtists();
+    m_settingsWindow->setScanStatus(
+        QString("Last scan: %1 added, %2 updated").arg(added).arg(updated));
 }
 
 void MainWindow::onRefreshClicked()

@@ -31,8 +31,10 @@ Scanner::Scanner(Database *db, QObject *parent)
     : QObject(parent), m_db(db)
 {}
 
-void Scanner::scan(const QStringList &directories)
+void Scanner::scan(const QStringList &directories, ScanMode mode)
 {
+    m_scanMode = mode;
+
     QStringList audioFiles;
     for (const QString &dir : directories)
         scanDirectory(dir, audioFiles);
@@ -143,7 +145,7 @@ void Scanner::processFile(const QString &filePath, int &added, int &updated)
     QFileInfo info(filePath);
     qint64 mtime = info.lastModified().toSecsSinceEpoch();
 
-    bool needsUpdate = m_db->trackNeedsUpdate(filePath, mtime);
+    bool needsUpdate = (m_scanMode == HardScan) || m_db->trackNeedsUpdate(filePath, mtime);
     if (!needsUpdate)
         return;
 

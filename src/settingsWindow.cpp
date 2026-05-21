@@ -7,6 +7,9 @@
 #include <QGroupBox>
 #include <QHeaderView>
 #include <QScrollArea>
+#include <QFileDialog>
+#include <QStandardPaths>
+#include <QMessageBox>
 
 // ---------------------------------------------------------------------------
 // Static data
@@ -53,6 +56,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     m_categoryList->addItem("Playlist");
     m_categoryList->addItem("Colours");
     m_categoryList->addItem("Spectrum");
+    m_categoryList->addItem("Library");
     root->addWidget(m_categoryList);
 
     auto *sep = new QFrame(this);
@@ -66,6 +70,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     buildPlaylistPage();   // index 0
     buildColoursPage();    // index 1
     buildSpectrumPage();   // index 2
+    buildLibraryPage();    // index 3
 
     connect(m_categoryList, &QListWidget::currentRowChanged,
             m_stack, &QStackedWidget::setCurrentIndex);
@@ -666,4 +671,86 @@ void SettingsWindow::saveColourSettings()
 void SettingsWindow::setGstPlayer(GstPlayer *p)
 {
     m_gstPlayer = p;
+}
+void SettingsWindow::buildLibraryPage()
+{
+    auto *page = new QWidget;
+    auto *vbox = new QVBoxLayout(page);
+    vbox->setContentsMargins(12, 12, 12, 12);
+    vbox->setSpacing(12);
+
+    auto *folderGroup = new QGroupBox("Music library folder");
+    auto *folderVbox  = new QVBoxLayout(folderGroup);
+
+    QSettings s("MusicPlayer", "musicplayer");
+    QString saved = s.value("library/folder", "").toString();
+
+    m_libraryFolderLabel = new QLabel(saved.isEmpty() ? "(not set)" : saved);
+    m_libraryFolderLabel->setWordWrap(true);
+    m_libraryFolderLabel->setStyleSheet("color: #aaa; font-size: 11px;");
+    folderVbox->addWidget(m_libraryFolderLabel);
+
+    auto *chooseFolderBtn = new QPushButton("Choose folder and do full rescan…");
+    folderVbox->addWidget(chooseFolderBtn);
+    vbox->addWidget(folderGroup);
+
+    auto *scanGroup = new QGroupBox("Scan");
+    auto *scanVbox  = new QVBoxLayout(scanGroup);
+
+    auto *hardBtn = new QPushButton("Full rescan (wipes and rebuilds library)");
+    auto *softBtn = new QPushButton("Soft refresh (add new / update changed files only)");
+    scanVbox->addWidget(hardBtn);
+    scanVbox->addWidget(softBtn);
+    vbox->addWidget(scanGroup);
+
+    m_libraryScanStatusLabel = new QLabel("", page);
+    m_libraryScanStatusLabel->setStyleSheet("color: #aaa; font-size: 11px;");
+    vbox->addWidget(m_libraryScanStatusLabel);
+
+    vbox->addStretch();
+    m_stack->addWidget(page);
+
+    // ── Connections ──────────────────────────────────────────────────────────
+    connect(chooseFolderBtn, &QPushButton::clicked, this, [this]{
+        QString dir = QFileDialog::getExistingDirectory(
+            this, "Choose Music Folder",
+            QStandardPaths::writableLocation(QStandardPaths::MusicLocation));
+        if (dir.isEmpty()) return;
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("library/folder", dir);
+        m_libraryFolderLabel->setText(dir);
+        emit hardScanRequested(dir);
+    });
+
+    connect(hardBtn, &QPushButton::clicked, this, [this]{
+        QSettings s("MusicPlayer", "musicplayer");
+        QString folder = s.value("library/folder", "").toString();
+        if (folder.isEmpty()) {
+            QMessageBox::warning(this, "No folder set",
+                                 "Please choose a library folder first.");
+            return;
+        }
+        emit hardScanRequested(folder);
+    });
+
+    connect(softBtn, &QPushButton::clicked, this, [this]{
+        QSettings s("MusicPlayer", "musicplayer");
+        QString folder = s.value("library/folder", "").toString();
+        if (folder.isEmpty()) {
+            QMessageBox::warning(this, "No folder set",
+                                 "Please choose a library folder first.");
+            return;
+        }
+        emit softScanRequested(folder);
+    });
+}
+void SettingsWindow::setScanStatus(const QString &msg)
+{
+    if (m_libraryScanStatusLabel)
+        m_libraryScanStatusLabel->setText(msg);
+}
+void SettingsWindow::setScanProgress(const QString &msg)
+{
+    if (m_libraryScanStatusLabel)
+        m_libraryScanStatusLabel->setText(msg);
 }

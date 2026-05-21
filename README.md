@@ -39,7 +39,8 @@ A foobar2000-like music player for Linux.
 
 
 ### Short-Term
-- [ ] last.fm
+- [ ] Settings should be accessible from representative panels (like playlist)
+- [ ] last.fm integration
 - [ ] replaygain
 - [ ] Click on lyrics to seek
 - [ ] Proper multi-artist, multi-genre, etc... support for database
@@ -59,4 +60,4 @@ A foobar2000-like music player for Linux.
 
 - Thank you, [colorthief-cpp](https://github.com/akash1474/fast-colorthief-cpp) for enabling the colour-changing UI. I did not use the API for this due to my intent to keep this application working fully even if offline.
 - Thank you to xxidbr9 for [the Balatro animation code.](https://www.shadertoy.com/view/XXtBRr) Without it, the animated background would not be possible.
-- I did use **LLM**s to help with this project, as it's my first in **C++**, including **Clude**, **ChatGPT**, and **DeepSeek**
+- I did use **LLM**s to help with this project, as it's my first in **C++**, including **Claude**, **ChatGPT**, and **DeepSeek**

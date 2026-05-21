@@ -50,6 +50,8 @@ public:
     // Check if a file needs re-scanning (mtime changed)
     bool trackNeedsUpdate(const QString &filePath, qint64 mtime);
 
+    void clearAll();
+
     // album creation date
     void updateAlbumFolderCreationDate(int albumId);
     void backfillAlbumFolderCreationDates();

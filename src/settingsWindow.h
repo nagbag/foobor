@@ -22,8 +22,7 @@ class SettingsWindow : public QDialog
 {
     Q_OBJECT
 public:
-    enum Page { PagePlaylist = 0, PageColours = 1, PageSpectrum = 2 };
-
+    enum Page { PagePlaylist = 0, PageColours = 1, PageSpectrum = 2, PageLibrary = 3 };
     explicit SettingsWindow(QWidget *parent = nullptr);
 
     void openPage(Page page);
@@ -33,9 +32,15 @@ public:
 
     static QHash<QString, QString> loadThemeMap();
 
+public slots:
+    void setScanStatus(const QString &msg);
+    void setScanProgress(const QString &msg);
+
 signals:
     void playlistSettingsChanged();
     void colourSettingsChanged();
+    void hardScanRequested(const QString &folder);
+    void softScanRequested(const QString &folder);
 
 private:
     void buildPlaylistPage();
@@ -49,6 +54,11 @@ private:
     void saveColourSettings();
     void loadSpectrumSettings();
     void applySpectrumSettings();   // pushes UI values → SpectrumWidget + saves
+
+    void buildLibraryPage();
+
+    // Library page
+    QLabel      *m_libraryFolderLabel = nullptr;
 
     QListWidget    *m_categoryList;
     QStackedWidget *m_stack;
@@ -90,6 +100,8 @@ private:
     SpectrumWidget *m_spectrumWidget = nullptr;
     QDoubleSpinBox *m_spAmplitudeScale = nullptr;
     GstPlayer      *m_gstPlayer      = nullptr;
+
+    QLabel *m_libraryScanStatusLabel = nullptr;
 
     static const QStringList k_swatchNames;
 };

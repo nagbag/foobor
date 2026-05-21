@@ -14,8 +14,11 @@ public:
     explicit Scanner(Database *db, QObject *parent = nullptr);
 
     // Call this to start a scan of the given root directories
-    void scan(const QStringList &directories);
+    enum ScanMode { SoftScan, HardScan };
 
+    // SoftScan: only add/update changed files.
+    // HardScan: caller must clearAll() the DB first; then re-scans everything.
+    void scan(const QStringList &directories, ScanMode mode = SoftScan);
 signals:
     void scanStarted(int totalFiles);
     void fileScanned(const QString &filePath);
@@ -27,6 +30,7 @@ private:
     void processFile(const QString &filePath, int &added, int &updated);
 
     Database *m_db;
+    ScanMode        m_scanMode = SoftScan;
 
     static const QStringList s_audioExtensions;
 };

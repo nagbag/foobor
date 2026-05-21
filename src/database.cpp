@@ -39,7 +39,18 @@ void Database::close()
     if (m_db.isOpen())
         m_db.close();
 }
-
+void Database::clearAll()
+{
+    QSqlQuery q(m_db);
+    q.exec("DELETE FROM playlist_tracks");
+    q.exec("DELETE FROM playlists");
+    q.exec("DELETE FROM tracks");
+    q.exec("DELETE FROM albums");
+    q.exec("DELETE FROM artists");
+    // Reset autoincrement counters
+    q.exec("DELETE FROM sqlite_sequence WHERE name IN "
+           "('artists','albums','tracks','playlists','playlist_tracks')");
+}
 void Database::createTables()
 {
     QSqlQuery q(m_db);
