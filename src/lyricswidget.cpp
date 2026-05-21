@@ -57,7 +57,7 @@ LyricsWidget::LyricsWidget(QWidget *parent)
 // ---------------------------------------------------------------------------
 void LyricsWidget::clearAll()
 {
-    // Remove all line labels
+    // Remove all line labels (synced mode)
     for (QLabel *l : m_labels) {
         m_layout->removeWidget(l);
         delete l;
@@ -65,6 +65,12 @@ void LyricsWidget::clearAll()
     m_labels.clear();
     m_lines.clear();
     m_activeLine = -1;
+
+    // Also remove ALL remaining items from the layout (unsynced label, stretches)
+    while (QLayoutItem *item = m_layout->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
 }
 
 // ---------------------------------------------------------------------------
