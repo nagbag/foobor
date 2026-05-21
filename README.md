@@ -19,8 +19,8 @@ A foobar2000-like music player for Linux.
 <div align="center">
   <table>
     <tr>
-      <td align="center"><img src="./img/kingdom-of-giants_resumed" width="100%"/><br/><em>While Playing</em></td>
-      <td align="center"><img src="./img/kingdom-of-giants_paused" width="100%"/><br/><em>When Paused</em></td>
+      <td align="center"><img src="./img/kingdom-of-giants_resumed.png" width="100%"/><br/><em>While Playing</em></td>
+      <td align="center"><img src="./img/kingdom-of-giants_paused.png" width="100%"/><br/><em>When Paused</em></td>
     </tr>
   </table>
 </div>
