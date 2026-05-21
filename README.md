@@ -14,6 +14,7 @@ A foobar2000-like music player for Linux.
 - Album art buttons
 - Lyric panel for synced or unsynced
 - Playlist view with resizeable, customisable columns for custom tags
+- Settings and layout save between sessions
 - Animated background which changes based on playback state
 
 <div align="center">
@@ -24,6 +25,35 @@ A foobar2000-like music player for Linux.
     </tr>
   </table>
 </div>
+
+## Roadmap
+
+### Fixes
+* [x] Lyrics
+- [ ] Album art colour picker sometimes makes strange choices
+- [ ] Playlist playing order
+- [ ] Refresh library
+- [ ] Scroll bar on album artist view
+- [ ] Album art load times
+- [ ] Custom grouping
+
+
+### Short-Term
+- [ ] last.fm
+- [ ] replaygain
+- [ ] Click on lyrics to seek
+- [ ] Proper multi-artist, multi-genre, etc... support for database
+
+### Long-Term
+- [ ] View and changing tags in-app
+- [ ] Support playlists, composers, artists, genres, etc.. where album artists currently is
+- [ ] More customisable UI (like foobar2000)
+- [ ] Lyric lookup using online services
+- [ ] Look at easier installation on other operating systems
+- [ ] More than one album art supported (can change to look at front, back, disc, etc...)
+- [ ] Disc spinnging animation for disc art (will be a setting)
+- [ ] Support custom shortcuts (locally and globally) for commands, as well as tag updates
+
 
 ## Acknowledgements
 
