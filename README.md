@@ -31,7 +31,7 @@ A foobar2000-like music player for Linux.
 ### Fixes
 * [x] Lyrics
 - [ ] Album art colour picker sometimes makes strange choices
-- [ ] Playlist playing order
+* [x] Playlist playing order
 * [x] Refresh library
 - [ ] Scroll bar on album artist view
 - [ ] Album art load times

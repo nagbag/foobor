@@ -112,9 +112,11 @@ void GstPlayer::teardownPipeline()
 // ---------------------------------------------------------------------------
 void GstPlayer::setPlaylist(const QStringList &paths)
 {
-    m_playlist     = paths;
-    m_currentIndex = -1;
-    m_nextIndex    = -1;
+    int prev = m_currentIndex;
+    m_playlist = paths;
+    // Preserve current index if it's still valid
+    m_currentIndex = (prev >= 0 && prev < paths.size()) ? prev : -1;
+    m_nextIndex = -1;
 }
 
 void GstPlayer::playIndex(int index)
