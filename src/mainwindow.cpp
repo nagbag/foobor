@@ -623,7 +623,6 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
         fflush(stderr);
         return result;
     });
-
     auto *watcher = new QFutureWatcher<QHash<QString, QColor>>(this);
     connect(watcher, &QFutureWatcher<QHash<QString, QColor>>::finished, this, [this, watcher]() {
         onPaletteReady(watcher->result());
@@ -631,7 +630,6 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     });
     watcher->setFuture(future);
 }
-
 void MainWindow::onPaletteReady(const QHash<QString, QColor> &swatchMap)
 {
     QHash<QString, QString> themeMap = SettingsWindow::loadThemeMap();
@@ -650,7 +648,12 @@ void MainWindow::onPaletteReady(const QHash<QString, QColor> &swatchMap)
                              "QLabel { color: %1; background: transparent; }"
                              "QListWidget { background: transparent; color: %1; }"
                              "QScrollArea { background: transparent; }"
-                             ).arg(elementColor.name());
+                             "QScrollBar:vertical { background: transparent; width: 6px; margin: 0; border-radius: 3px; }"
+                             "QScrollBar::handle:vertical { background: %2; border-radius: 3px; min-height: 24px; }"
+                             "QScrollBar::handle:vertical:hover { background: %3; }"
+                             "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+                             "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+                             ).arg(elementColor.name(), seekbarColor.name(), seekbarColor.lighter(130).name());
 
     m_nowPlayingPanel->setStyleSheet(panelStyle);
     m_artistPanel->setStyleSheet(panelStyle);
@@ -689,6 +692,8 @@ void MainWindow::onPaletteReady(const QHash<QString, QColor> &swatchMap)
         swatchMap.value("DarkVibrant"),
         swatchMap.value("Vibrant"),
         swatchMap.value("DarkMuted"));
+
+
 }
 
 void MainWindow::rebuildGstPlaylist() {}  // unused stub

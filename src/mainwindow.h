@@ -13,6 +13,7 @@
 #include "coverloader.h"
 #include "lyricsloader.h"
 #include "lyricswidget.h"
+//#include "palettegenerator.h"
 
 #include <QMainWindow>
 #include <QListWidget>

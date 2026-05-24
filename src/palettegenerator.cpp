@@ -58,6 +58,12 @@ QHash<QString, QColor> PaletteGenerator::generateSwatches(const QImage &image,
             palette.append(QColor(c[0], c[1], c[2]));
     }
 
+    // DEBUG
+    for (const auto &[c, count] : colors) {
+        QColor qc(c[0], c[1], c[2]);
+        qDebug() << qc.name() << "sat:" << qc.saturationF() << "light:" << qc.lightnessF() << "count:" << count;
+    }
+
     if (palette.isEmpty()) {
         // Fallback: return a neutral grey palette
         QHash<QString, QColor> fallback;
