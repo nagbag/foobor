@@ -33,7 +33,7 @@ A foobar2000-like music player for Linux.
 * [x] Album art colour picker sometimes makes strange choices
 * [x] Playlist playing order
 * [x] Refresh library
-- [ ] Scroll bar on album artist view
+- [ ] Scroll bar on album artist view (only loads correctly when playing a track for the first time)
 - [ ] Album art load times
 - [ ] Custom grouping
 - [ ] Centred text on album view grid
@@ -45,6 +45,10 @@ A foobar2000-like music player for Linux.
 - [ ] replaygain
 - [ ] Click on lyrics to seek
 - [ ] Proper multi-artist, multi-genre, etc... support for database
+- [ ] As well as album-artist drop down, add genre
+	- [ ] two-column layout with genre and style
+- [ ] Playlist sortable columns
+- [ ] Database BANDMEMBERS support
 
 ### Long-Term
 - [ ] Be able to view and change tags in-app
@@ -61,4 +65,4 @@ A foobar2000-like music player for Linux.
 
 - Thank you, [colorthief-cpp](https://github.com/akash1474/fast-colorthief-cpp) for enabling the colour-changing UI from album art. I did not use the API for this due to my intent to keep this application working fully even if offline.
 - Thank you to xxidbr9 for [the Balatro animation code.](https://www.shadertoy.com/view/XXtBRr) Without it, the animated background would not be possible.
-- I did use **LLM**s to help with this project, as it's my first in **C++**, including **Claude**, **ChatGPT**, and **DeepSeek**
+- I did use **LLM**s to help with this project, as it's my first in **C++**, including **Claude**, **ChatGPT**, and **DeepSeek**.
