@@ -13,7 +13,7 @@
 #include "coverloader.h"
 #include "lyricsloader.h"
 #include "lyricswidget.h"
-//#include "palettegenerator.h"
+#include "browserwidget.h"
 
 #include <QMainWindow>
 #include <QListWidget>
@@ -26,6 +26,7 @@
 #include <QSettings>
 #include <QCloseEvent>
 #include <QSplitter>
+#include <QMap>
 
 class MainWindow : public QMainWindow
 {
@@ -43,7 +44,10 @@ private slots:
     void onTrackDoubleClicked(const QString &filePath, int gstIndex);
     void onScanFinished(int added, int updated);
     void onFileScanned(const QString &path);
-    void onArtistSelected(int row);
+
+    // Browser panel slots
+    void onBrowserFieldsChanged();
+    void onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> fieldValues, int summaryId);
 
     // Playback slots
     void onPlayPauseClicked();
@@ -60,10 +64,11 @@ private:
     void rebuildGstPlaylist();
     void extractColorPalette(const QPixmap &pixmap);
 
-    // Loads album tracks into playlist without starting playback.
-    // Returns the list of entries that were loaded.
     QList<PlaylistEntry> albumEntries(int albumId);
     void selectAlbumButton(int albumId);
+
+    // Browser helpers
+    void refreshBrowserData();
 
     SettingsWindow *m_settingsWindow = nullptr;
     QPixmap         m_currentArtPixmap;
@@ -94,11 +99,14 @@ private:
     SpectrumWidget   *m_spectrumWidget2  = nullptr;
     BalatroBgWidget  *m_bgWidget         = nullptr;
 
-    QWidget     *m_artistPanel   = nullptr;
     QWidget     *m_albumPanel    = nullptr;
     QWidget     *m_spectrumPanel = nullptr;
     QWidget     *m_playlistPanel = nullptr;
     QScrollArea *m_albumScroll   = nullptr;
+
+    // Browser panel
+    BrowserWidget *m_browserWidget    = nullptr;
+    QWidget       *m_browserContainer = nullptr;  // the makePanel() frame
 
     // Core
     Database  *m_db;
@@ -111,9 +119,9 @@ private:
     bool  m_seekBarBeingDragged  = false;
 
     // Album selection / drag state
-    int      m_selectedAlbumId   = -1;   // which album button is highlighted
-    QPoint   m_dragStartPos;             // mouse-press position for drag threshold
-    int      m_dragAlbumId       = -1;   // album being dragged (-1 = none)
+    int      m_selectedAlbumId   = -1;
+    QPoint   m_dragStartPos;
+    int      m_dragAlbumId       = -1;
     bool     m_dragInProgress    = false;
 
     // Transport bar widgets
@@ -125,10 +133,9 @@ private:
     // Panels
     ArtWidget   *m_nowPlayingArt;
     QWidget     *m_nowPlayingPanel;
-    QListWidget *m_artistList;
     QWidget     *m_albumGrid;
     QLayout     *m_albumGridLayout;
-    QWidget     *m_spectrumWidget; // kept to avoid unused-member warning
+    QWidget     *m_spectrumWidget;
 
     LyricsWidget   *m_lyricsWidget  = nullptr;
     QWidget        *m_lyricsPanel   = nullptr;

@@ -157,7 +157,7 @@ int Database::upsertArtist(const QString &name)
 }
 
 int Database::upsertAlbum(int artistId, const QString &title, int year,
-                           const QString &genre, const QString &artPath)
+                          const QString &genre, const QString &artPath)
 {
     QSqlQuery find(m_db);
     find.prepare("SELECT id FROM albums WHERE artist_id = ? AND title = ?");
@@ -429,4 +429,177 @@ void Database::refreshAllAlbumFolderDates()
         int albumId = q.value(0).toInt();
         updateAlbumFolderCreationDate(albumId);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Browser panel queries
+// ---------------------------------------------------------------------------
+
+// Maps a fieldKey string to a SQL expression.
+// The query always joins tracks -> albums -> artists.
+static QString browserFieldExpr(const QString &key)
+{
+    if (key == "album_artist") return "ar.name";
+    if (key == "artist")       return "ar.name";   // same join
+    if (key == "genre")        return "al.genre";
+    if (key == "year")         return "CAST(al.year AS TEXT)";
+    if (key == "folder")
+        return "rtrim(t.file_path, replace(t.file_path, '/', ''))";
+    return {};
+}
+
+// ---------------------------------------------------------------------------
+QList<QStringList> Database::getDistinctCombinations(const QStringList &fieldKeys)
+{
+    if (fieldKeys.isEmpty()) return {};
+
+    // Build SELECT clause: one expression per field.
+    QStringList selectParts;
+    for (int i = 0; i < fieldKeys.size(); ++i) {
+        QString expr = browserFieldExpr(fieldKeys[i]);
+        if (expr.isEmpty()) return {};
+        selectParts << QString("%1 AS col%2").arg(expr).arg(i);
+    }
+
+    // ORDER BY all columns.
+    QStringList orderParts;
+    for (int i = 0; i < fieldKeys.size(); ++i)
+        orderParts << QString("col%1").arg(i);
+
+    // WHERE: all expressions must be non-null and non-empty.
+    QStringList whereParts;
+    for (int i = 0; i < fieldKeys.size(); ++i)
+        whereParts << QString("col%1 IS NOT NULL AND col%1 != ''").arg(i);
+
+    QString sql = QString(
+                      "SELECT DISTINCT %1 "
+                      "FROM tracks t "
+                      "JOIN albums al ON al.id = t.album_id "
+                      "JOIN artists ar ON ar.id = al.artist_id "
+                      "WHERE %2 "
+                      "ORDER BY %3"
+                      ).arg(selectParts.join(", "),
+                           whereParts.join(" AND "),
+                           orderParts.join(", "));
+
+    QSqlQuery q(m_db);
+    q.prepare(sql);
+
+    QList<QStringList> result;
+    if (q.exec()) {
+        while (q.next()) {
+            QStringList row;
+            for (int i = 0; i < fieldKeys.size(); ++i)
+                row << q.value(i).toString();
+            result << row;
+        }
+    } else {
+        qWarning() << "getDistinctCombinations error:" << q.lastError().text();
+        qWarning() << "SQL was:" << sql;
+    }
+    return result;
+}
+
+// ---------------------------------------------------------------------------
+QList<Album> Database::albumsByFieldSelection(const QMap<QString, QString> &fieldValues)
+{
+    // Base query.
+    QString sql =
+        "SELECT DISTINCT al.id, al.artist_id, al.title, al.year, al.genre, al.art_path "
+        "FROM albums al "
+        "JOIN artists ar ON ar.id = al.artist_id "
+        "JOIN tracks t   ON t.album_id = al.id "
+        "WHERE 1=1";
+
+    QList<QPair<QString,QString>> bindings; // placeholder name -> value
+
+    int idx = 0;
+    for (auto it = fieldValues.constBegin(); it != fieldValues.constEnd(); ++it, ++idx) {
+        QString expr = browserFieldExpr(it.key());
+        if (expr.isEmpty()) continue;
+        QString placeholder = QString(":fv%1").arg(idx);
+        sql += QString(" AND %1 = %2").arg(expr, placeholder);
+        bindings << qMakePair(placeholder, it.value());
+    }
+
+    sql += " ORDER BY al.year DESC, al.title";
+
+    QSqlQuery q(m_db);
+    q.prepare(sql);
+    for (const auto &b : bindings)
+        q.bindValue(b.first, b.second);
+
+    QList<Album> list;
+    if (q.exec()) {
+        while (q.next()) {
+            Album a;
+            a.id       = q.value(0).toInt();
+            a.artistId = q.value(1).toInt();
+            a.title    = q.value(2).toString();
+            a.year     = q.value(3).toInt();
+            a.genre    = q.value(4).toString();
+            a.artPath  = q.value(5).toString();
+            list << a;
+        }
+    } else {
+        qWarning() << "albumsByFieldSelection error:" << q.lastError().text();
+    }
+    return list;
+}
+
+// ---------------------------------------------------------------------------
+QList<Album> Database::albumsRecentlyAdded(int limit)
+{
+    QSqlQuery q(m_db);
+    q.prepare(
+        "SELECT id, artist_id, title, year, genre, art_path "
+        "FROM albums "
+        "ORDER BY folder_creation_date DESC NULLS LAST, title "
+        "LIMIT :lim"
+        );
+    q.bindValue(":lim", limit);
+
+    QList<Album> list;
+    if (q.exec()) {
+        while (q.next()) {
+            Album a;
+            a.id       = q.value(0).toInt();
+            a.artistId = q.value(1).toInt();
+            a.title    = q.value(2).toString();
+            a.year     = q.value(3).toInt();
+            a.genre    = q.value(4).toString();
+            a.artPath  = q.value(5).toString();
+            list << a;
+        }
+    }
+    return list;
+}
+
+// ---------------------------------------------------------------------------
+QList<Album> Database::albumsRecentlyReleased(int limit)
+{
+    QSqlQuery q(m_db);
+    q.prepare(
+        "SELECT id, artist_id, title, year, genre, art_path "
+        "FROM albums "
+        "WHERE year > 0 "
+        "ORDER BY year DESC, title "
+        "LIMIT :lim"
+        );
+    q.bindValue(":lim", limit);
+
+    QList<Album> list;
+    if (q.exec()) {
+        while (q.next()) {
+            Album a;
+            a.id       = q.value(0).toInt();
+            a.artistId = q.value(1).toInt();
+            a.title    = q.value(2).toString();
+            a.year     = q.value(3).toInt();
+            a.genre    = q.value(4).toString();
+            a.artPath  = q.value(5).toString();
+            list << a;
+        }
+    }
+    return list;
 }

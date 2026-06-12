@@ -5,6 +5,7 @@
 #include "tagLoader.h"
 #include "lyricsloader.h"
 #include "lyricswidget.h"
+#include "browserwidget.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -231,9 +232,18 @@ void MainWindow::setupUi()
 
     m_artistAlbumSplit = new QSplitter(Qt::Horizontal, this);
     m_artistAlbumSplit->setChildrenCollapsible(false);
-    m_artistList  = new QListWidget(this);
-    m_artistPanel = makePanel("Album Artists", m_artistList, this);
-    m_artistAlbumSplit->addWidget(m_artistPanel);
+
+    // ── Browser panel ────────────────────────────────────────────────────────
+    m_browserWidget = new BrowserWidget(this);
+    m_browserWidget->restoreState();
+    m_browserContainer = makePanel("Browser", m_browserWidget, this);
+    m_artistAlbumSplit->addWidget(m_browserContainer);
+
+    connect(m_browserWidget, &BrowserWidget::fieldsChanged,
+            this, &MainWindow::onBrowserFieldsChanged);
+    connect(m_browserWidget, &BrowserWidget::selectionChanged,
+            this, &MainWindow::onBrowserSelectionChanged);
+
 
     m_albumScroll = new QScrollArea(this);
     m_albumScroll->setWidgetResizable(true);
@@ -284,7 +294,7 @@ void MainWindow::setupUi()
         "QListWidget { background: transparent; color: #ccc; }"
         "QScrollArea { background: transparent; }";
     m_nowPlayingPanel->setStyleSheet(defaultPanelStyle);
-    m_artistPanel->setStyleSheet(defaultPanelStyle);
+    m_browserContainer->setStyleSheet(defaultPanelStyle);
     m_albumPanel->setStyleSheet(defaultPanelStyle);
     m_spectrumPanel->setStyleSheet(defaultPanelStyle);
     m_lyricsPanel->setStyleSheet(defaultPanelStyle);
@@ -294,7 +304,7 @@ void MainWindow::setupUi()
     m_albumGrid->setStyleSheet("background: transparent;");
 
     // ── Connections ──────────────────────────────────────────────────────────
-    connect(m_artistList,    &QListWidget::currentRowChanged, this, &MainWindow::onArtistSelected);
+    // (browser pane connections are wired in connectPane(); nothing needed here)
     connect(m_playPauseButton, &QPushButton::clicked,         this, &MainWindow::onPlayPauseClicked);
     connect(m_volumeSlider, &QSlider::valueChanged, this, &MainWindow::onVolumeChanged);
 
@@ -345,12 +355,9 @@ void MainWindow::setupUi()
 // ---------------------------------------------------------------------------
 void MainWindow::loadArtists()
 {
-    m_artistList->clear();
-    for (const Artist &a : m_db->allArtists()) {
-        auto *item = new QListWidgetItem(a.name, m_artistList);
-        item->setData(Qt::UserRole, a.id);
-    }
+    refreshBrowserData();
 }
+
 
 // ---------------------------------------------------------------------------
 void MainWindow::loadAlbumCovers(const QList<Album> &albums)
@@ -452,20 +459,52 @@ QList<PlaylistEntry> MainWindow::albumEntries(int albumId)
 }
 
 // ---------------------------------------------------------------------------
-void MainWindow::onArtistSelected(int listRow)
+// Browser panel
+// ---------------------------------------------------------------------------
+
+// Re-query distinct combinations for the current active fields and
+// hand the result to the browser widget.
+
+void MainWindow::refreshBrowserData()
 {
-    if (listRow < 0) return;
-    int artistId = m_artistList->item(listRow)->data(Qt::UserRole).toInt();
-
-    qDebug() << "onArtistSelected thinks " << artistId << "is the asrtistID";
-
-    //QElapsedTimer t; t.start();
-    const QList<Album> albums = m_db->albumsByArtist(artistId);
-    //fprintf(stderr, "DB albumsByArtist took %lld ms\n", t.elapsed());
-
-    loadAlbumCovers(albums);
-    //fprintf(stderr, "loadAlbumCovers took %lld ms\n", t.elapsed());
+    QStringList keys;
+    for (BrowserWidget::Field f : m_browserWidget->activeFields())
+        keys << BrowserWidget::fieldName(f);
+    m_browserWidget->populate(m_db->getDistinctCombinations(keys));
 }
+
+// Called when the user changes which fields are active via the menu.
+void MainWindow::onBrowserFieldsChanged()
+{
+    refreshBrowserData();
+}
+
+// Called when the user clicks a row in the browser.
+void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> fieldValues,
+                                           int summaryId)
+{
+    if (summaryId == 0 || (summaryId < 0 && fieldValues.isEmpty())) {
+        // "All" summary or nothing selected — show everything.
+        loadAlbumCovers(m_db->albumsByArtist(-1));
+        return;
+    }
+    if (summaryId == 1) {
+        loadAlbumCovers(m_db->albumsRecentlyAdded());
+        return;
+    }
+    if (summaryId == 2) {
+        loadAlbumCovers(m_db->albumsRecentlyReleased());
+        return;
+    }
+
+    // Data row — convert Field->value map to QString->value for the DB call.
+    QMap<QString, QString> dbMap;
+    for (auto it = fieldValues.constBegin(); it != fieldValues.constEnd(); ++it)
+        dbMap[BrowserWidget::fieldName(it.key())] = it.value();
+
+    loadAlbumCovers(m_db->albumsByFieldSelection(dbMap));
+}
+
 
 // ---------------------------------------------------------------------------
 // Single click: select the album visually and load it into the playlist.
@@ -656,8 +695,9 @@ void MainWindow::onPaletteReady(const QHash<QString, QColor> &swatchMap)
                              ).arg(elementColor.name(), seekbarColor.name(), seekbarColor.lighter(130).name());
 
     m_nowPlayingPanel->setStyleSheet(panelStyle);
-    m_artistPanel->setStyleSheet(panelStyle);
+    m_browserContainer->setStyleSheet(panelStyle);
     m_albumPanel->setStyleSheet(panelStyle);
+
     m_spectrumPanel->setStyleSheet(panelStyle);
     m_lyricsPanel->setStyleSheet(panelStyle);
     m_playlistPanel->setStyleSheet(panelStyle);
@@ -706,7 +746,7 @@ void MainWindow::saveLayout()
     s.setValue("topSplit",         m_topSplit->saveState());
     s.setValue("bottomSplit",      m_bottomSplit->saveState());
     s.setValue("artistAlbumSplit", m_artistAlbumSplit->saveState());
-    s.setValue("volume", m_volumeSlider->value());
+    m_browserWidget->saveState();
 }
 
 void MainWindow::restoreLayout()
@@ -720,6 +760,7 @@ void MainWindow::restoreLayout()
     if (s.contains("topSplit"))         m_topSplit->restoreState(s.value("topSplit").toByteArray());
     if (s.contains("bottomSplit"))      m_bottomSplit->restoreState(s.value("bottomSplit").toByteArray());
     if (s.contains("artistAlbumSplit")) m_artistAlbumSplit->restoreState(s.value("artistAlbumSplit").toByteArray());
+
     if (s.contains("volume")) {
         int vol = s.value("volume").toInt();
         m_volumeSlider->setValue(vol);

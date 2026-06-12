@@ -3,6 +3,8 @@
 #include <QString>
 #include <QSqlDatabase>
 #include <QList>
+#include <QStringList>
+#include <QMap>
 
 struct Artist {
     int id = -1;
@@ -64,6 +66,26 @@ public:
     QList<Track>  tracksByAlbum(int albumId);
     QList<Track>  allTracks();
     Artist artistById(int id);
+
+    // Browser panel queries.
+    //
+    // getDistinctCombinations: returns one QStringList per unique combination
+    // of the requested fields (in field order).  fieldKeys are DB expression
+    // keys matching BrowserWidget::fieldName() output:
+    //   "album_artist", "artist", "genre", "year", "folder"
+    // Results are sorted by the first field, then second, etc.
+    QList<QStringList> getDistinctCombinations(const QStringList &fieldKeys);
+
+    // Albums matching a field->value selection from the browser panel.
+    // fieldValues: map of fieldKey -> value (all must match).
+    // Empty map = show all albums (sorted by year desc).
+    QList<Album> albumsByFieldSelection(const QMap<QString, QString> &fieldValues);
+
+    // Albums sorted by folder_creation_date DESC (Recently Added).
+    QList<Album> albumsRecentlyAdded(int limit = 100);
+
+    // Albums sorted by year DESC (Recently Released).
+    QList<Album> albumsRecentlyReleased(int limit = 100);
 
 private:
     void createTables();

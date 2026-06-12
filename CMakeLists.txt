@@ -34,6 +34,8 @@ add_executable(musicplayer
     src/titleformat.h src/titleformat.cpp
     src/coverloader.h
     src/lyricswidget.h src/lyricswidget.cpp src/lyricsloader.h src/lyricsloader.cpp
+    src/browserwidget.h  src/browserwidget.cpp
+    src/browserwidget.cpp src/browserwidget.h
 )
 
 target_include_directories(musicplayer PRIVATE
