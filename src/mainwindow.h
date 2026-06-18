@@ -14,6 +14,7 @@
 #include "lyricsloader.h"
 #include "lyricswidget.h"
 #include "browserwidget.h"
+#include "artistinfowidget.h"
 
 #include <QMainWindow>
 #include <QListWidget>
@@ -152,4 +153,6 @@ private:
     QSplitter *m_topSplit     = nullptr;
     QSplitter *m_bottomSplit  = nullptr;
     QSplitter *m_artistAlbumSplit = nullptr;
+
+    ArtistInfoWidget *m_artistInfoWidget = nullptr;
 };

@@ -138,7 +138,42 @@ static QString saveArtToCache(const QByteArray &data, const QString &albumArtist
 
     return path;
 }
+static QList<Database::BandMember> parseBandMembers(int artistId, const QString &raw)
+{
+    QList<Database::BandMember> result;
+    for (const QString &line : raw.split('\n', Qt::SkipEmptyParts)) {
+        QStringList parts = line.trimmed().split('|');
+        if (parts.size() < 2) continue;
 
+        QString personName = parts[0].trimmed();
+        QString instrument = (parts.size() >= 3) ? parts[1].trimmed() : QString();
+        QString dates      = parts.back().trimmed();
+
+        // Split comma-separated ranges: "2016–2018, 2018–2019" → two entries
+        for (const QString &segment : dates.split(',', Qt::SkipEmptyParts)) {
+            QString normDates = segment.trimmed();
+            normDates.replace(QChar(0x2013), '-');  // en dash –
+            normDates.replace(QChar(0x2014), '-');  // em dash —
+
+            Database::BandMember m;
+            m.artistId   = artistId;
+            m.personName = personName;
+            m.instrument = instrument;
+
+            if (normDates.contains('-')) {
+                QStringList d = normDates.split('-');
+                m.startYear = d[0].trimmed().toInt();
+                m.endYear   = (d.size() > 1 && !d[1].trimmed().isEmpty())
+                                ? d[1].trimmed().toInt() : 0;
+            } else {
+                m.startYear = normDates.toInt();
+                m.endYear   = m.startYear;
+            }
+            result << m;
+        }
+    }
+    return result;
+}
 // ---------------------------------------------------------------------------
 void Scanner::processFile(const QString &filePath, int &added, int &updated)
 {
@@ -218,7 +253,26 @@ void Scanner::processFile(const QString &filePath, int &added, int &updated)
     t.fileMtime   = mtime;
 
     bool isNew = m_db->trackNeedsUpdate(filePath, mtime);
-    m_db->upsertTrack(t);
+    int trackId = m_db->upsertTrack(t);
+
+    // BANDMEMBERS tag → band_members table
+    QString bandMembersRaw = getProp("BANDMEMBERS");
+    if (!bandMembersRaw.isEmpty()) {
+        QList<Database::BandMember> members = parseBandMembers(artistId, bandMembersRaw);
+        if (!members.isEmpty())
+            m_db->upsertBandMembers(artistId, members);
+    }
+
+    // Featured artists: ARTIST tag entries that aren't the album artist
+    QString artistTag = getProp("ARTIST");
+    if (artistTag.isEmpty()) artistTag = trackArtist;
+    QStringList artistParts = artistTag.split(';', Qt::SkipEmptyParts);
+    QStringList featured;
+    for (const QString &a : artistParts)
+        if (a.trimmed().compare(albumArtist, Qt::CaseInsensitive) != 0)
+            featured << a.trimmed();
+    if (trackId != -1 && !featured.isEmpty())
+        m_db->upsertFeaturedArtists(trackId, featured);
 
     if (isNew) ++added; else ++updated;
 }

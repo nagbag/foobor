@@ -109,6 +109,29 @@ void Database::createTables()
         )
     )");
 
+    q.exec(R"(
+    CREATE TABLE IF NOT EXISTS band_members (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        artist_id   INTEGER REFERENCES artists(id) ON DELETE CASCADE,
+        person_name TEXT NOT NULL,
+        instrument  TEXT,
+        start_year  INTEGER DEFAULT 0,
+        end_year    INTEGER DEFAULT 0
+    )
+)");
+
+    q.exec(R"(
+    CREATE TABLE IF NOT EXISTS featured_artists (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        track_id    INTEGER REFERENCES tracks(id) ON DELETE CASCADE,
+        person_name TEXT NOT NULL
+    )
+)");
+
+    q.exec("CREATE INDEX IF NOT EXISTS idx_band_members_artist ON band_members(artist_id)");
+    q.exec("CREATE INDEX IF NOT EXISTS idx_band_members_person ON band_members(person_name)");
+    q.exec("CREATE INDEX IF NOT EXISTS idx_featured_person     ON featured_artists(person_name)");
+
     QSqlQuery pragma(m_db);
     pragma.exec("PRAGMA table_info(albums)");
     bool hasFolderDate = false;
@@ -179,7 +202,7 @@ int Database::upsertAlbum(int artistId, const QString &title, int year,
     return ins.lastInsertId().toInt();
 }
 
-void Database::upsertTrack(const Track &t)
+int Database::upsertTrack(const Track &t)
 {
     QSqlQuery q(m_db);
     q.prepare(R"(
@@ -209,6 +232,13 @@ void Database::upsertTrack(const Track &t)
     if (q.lastError().isValid())
         qWarning() << "upsertTrack error:" << q.lastError().text();
 
+    // Get the track id (works for both insert and update)
+    QSqlQuery idq(m_db);
+    idq.prepare("SELECT id FROM tracks WHERE file_path = ?");
+    idq.addBindValue(t.filePath);
+    idq.exec();
+    int trackId = idq.next() ? idq.value(0).toInt() : -1;
+
     QSqlQuery check(m_db);
     check.prepare("SELECT folder_creation_date FROM albums WHERE id = ?");
     check.addBindValue(t.albumId);
@@ -216,6 +246,8 @@ void Database::upsertTrack(const Track &t)
     if (check.next() && check.value(0).isNull()) {
         updateAlbumFolderCreationDate(t.albumId);
     }
+
+    return trackId;
 
 }
 
@@ -600,6 +632,136 @@ QList<Album> Database::albumsRecentlyReleased(int limit)
             a.artPath  = q.value(5).toString();
             list << a;
         }
+    }
+    return list;
+}
+void Database::upsertBandMembers(int artistId, const QList<BandMember> &members)
+{
+    // Wipe existing entries for this band and rewrite — simplest safe approach
+    // since BANDMEMBERS is album-level and may vary across albums.
+    // If you want per-album granularity you'd key on (artist_id, album_id) instead.
+    QSqlQuery del(m_db);
+    del.prepare("DELETE FROM band_members WHERE artist_id = ?");
+    del.addBindValue(artistId);
+    del.exec();
+
+    for (const BandMember &m : members) {
+        QSqlQuery ins(m_db);
+        ins.prepare(
+            "INSERT INTO band_members (artist_id, person_name, instrument, start_year, end_year)"
+            " VALUES (?, ?, ?, ?, ?)"
+            );
+        ins.addBindValue(artistId);
+        ins.addBindValue(m.personName);
+        ins.addBindValue(m.instrument);
+        ins.addBindValue(m.startYear);
+        ins.addBindValue(m.endYear);
+        ins.exec();
+    }
+}
+
+void Database::upsertFeaturedArtists(int trackId, const QStringList &names)
+{
+    QSqlQuery del(m_db);
+    del.prepare("DELETE FROM featured_artists WHERE track_id = ?");
+    del.addBindValue(trackId);
+    del.exec();
+
+    for (const QString &name : names) {
+        QSqlQuery ins(m_db);
+        ins.prepare("INSERT INTO featured_artists (track_id, person_name) VALUES (?, ?)");
+        ins.addBindValue(trackId);
+        ins.addBindValue(name);
+        ins.exec();
+    }
+}
+
+QList<Database::BandMember> Database::membersOfBand(int artistId)
+{
+    QList<BandMember> list;
+    QSqlQuery q(m_db);
+    q.prepare("SELECT id, person_name, instrument, start_year, end_year"
+              " FROM band_members WHERE artist_id = ?"
+              " ORDER BY start_year, person_name");
+    q.addBindValue(artistId);
+    q.exec();
+    while (q.next()) {
+        BandMember m;
+        m.id         = q.value(0).toInt();
+        m.artistId   = artistId;
+        m.personName = q.value(1).toString();
+        m.instrument = q.value(2).toString();
+        m.startYear  = q.value(3).toInt();
+        m.endYear    = q.value(4).toInt();
+        list << m;
+    }
+    return list;
+}
+
+QList<Database::BandMember> Database::bandsForPerson(const QString &personName)
+{
+    QList<BandMember> list;
+    QSqlQuery q(m_db);
+    q.prepare(
+        "SELECT bm.id, bm.artist_id, bm.instrument, bm.start_year, bm.end_year"
+        " FROM band_members bm"
+        " WHERE bm.person_name = ?"
+        " ORDER BY bm.start_year"
+        );
+    q.addBindValue(personName);
+    q.exec();
+    while (q.next()) {
+        BandMember m;
+        m.id         = q.value(0).toInt();
+        m.artistId   = q.value(1).toInt();
+        m.personName = personName;
+        m.instrument = q.value(2).toString();
+        m.startYear  = q.value(3).toInt();
+        m.endYear    = q.value(4).toInt();
+        list << m;
+    }
+    return list;
+}
+
+QList<Database::FeaturedArtist> Database::featuredTracksForPerson(const QString &personName)
+{
+    QList<FeaturedArtist> list;
+    QSqlQuery q(m_db);
+    q.prepare("SELECT id, track_id FROM featured_artists WHERE person_name = ?");
+    q.addBindValue(personName);
+    q.exec();
+    while (q.next()) {
+        FeaturedArtist f;
+        f.id         = q.value(0).toInt();
+        f.trackId    = q.value(1).toInt();
+        f.personName = personName;
+        list << f;
+    }
+    return list;
+}
+QList<Database::FeaturedCredit> Database::featuredCreditsForPerson(const QString &personName)
+{
+    QList<FeaturedCredit> list;
+    QSqlQuery q(m_db);
+    q.prepare(
+        "SELECT fa.person_name, t.title, al.title, ar.name, al.year "
+        "FROM featured_artists fa "
+        "JOIN tracks  t  ON t.id  = fa.track_id "
+        "JOIN albums  al ON al.id = t.album_id "
+        "JOIN artists ar ON ar.id = al.artist_id "
+        "WHERE fa.person_name = ? "
+        "ORDER BY al.year, ar.name, al.title"
+        );
+    q.addBindValue(personName);
+    q.exec();
+    while (q.next()) {
+        FeaturedCredit c;
+        c.personName  = q.value(0).toString();
+        c.trackTitle  = q.value(1).toString();
+        c.albumTitle  = q.value(2).toString();
+        c.bandName    = q.value(3).toString();
+        c.year        = q.value(4).toInt();
+        list << c;
     }
     return list;
 }

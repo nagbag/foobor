@@ -36,6 +36,7 @@ add_executable(musicplayer
     src/lyricswidget.h src/lyricswidget.cpp src/lyricsloader.h src/lyricsloader.cpp
     src/browserwidget.h  src/browserwidget.cpp
     src/browserwidget.cpp src/browserwidget.h
+    src/artistinfowidget.cpp src/artistinfowidget.h
 )
 
 target_include_directories(musicplayer PRIVATE

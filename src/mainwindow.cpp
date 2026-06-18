@@ -243,6 +243,10 @@ void MainWindow::setupUi()
             this, &MainWindow::onBrowserFieldsChanged);
     connect(m_browserWidget, &BrowserWidget::selectionChanged,
             this, &MainWindow::onBrowserSelectionChanged);
+    connect(m_artistInfoWidget, &ArtistInfoWidget::personLinkClicked,
+            this, [this](const QString &name){
+                m_artistInfoWidget->showPersonPage(name, m_db);
+            });
 
 
     m_albumScroll = new QScrollArea(this);
@@ -252,7 +256,18 @@ void MainWindow::setupUi()
     m_albumGridLayout->setSpacing(8);
     m_albumScroll->setWidget(m_albumGrid);
     m_albumPanel = makePanel("Albums", m_albumScroll, this);
-    m_artistAlbumSplit->addWidget(m_albumPanel);
+
+    m_artistInfoWidget = new ArtistInfoWidget(this);
+    m_artistInfoWidget->setVisible(false);
+
+    auto *albumInfoSplit = new QSplitter(Qt::Vertical, this);
+    albumInfoSplit->setChildrenCollapsible(false);
+    albumInfoSplit->addWidget(m_albumPanel);
+    albumInfoSplit->addWidget(m_artistInfoWidget);
+    albumInfoSplit->setStretchFactor(0, 3);
+    albumInfoSplit->setStretchFactor(1, 1);
+
+    m_artistAlbumSplit->addWidget(albumInfoSplit);
     m_artistAlbumSplit->setStretchFactor(0, 1);
     m_artistAlbumSplit->setStretchFactor(1, 3);
     m_topSplit->addWidget(m_artistAlbumSplit);
@@ -484,27 +499,46 @@ void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> f
                                            int summaryId)
 {
     if (summaryId == 0 || (summaryId < 0 && fieldValues.isEmpty())) {
-        // "All" summary or nothing selected — show everything.
         loadAlbumCovers(m_db->albumsByArtist(-1));
+        m_artistInfoWidget->setVisible(false);
         return;
     }
     if (summaryId == 1) {
         loadAlbumCovers(m_db->albumsRecentlyAdded());
+        m_artistInfoWidget->setVisible(false);
         return;
     }
     if (summaryId == 2) {
         loadAlbumCovers(m_db->albumsRecentlyReleased());
+        m_artistInfoWidget->setVisible(false);
         return;
     }
 
-    // Data row — convert Field->value map to QString->value for the DB call.
     QMap<QString, QString> dbMap;
     for (auto it = fieldValues.constBegin(); it != fieldValues.constEnd(); ++it)
         dbMap[BrowserWidget::fieldName(it.key())] = it.value();
 
     loadAlbumCovers(m_db->albumsByFieldSelection(dbMap));
-}
 
+    // Show band info panel only when browsing by album artist
+    QString artistName = fieldValues.value(BrowserWidget::Field::AlbumArtist);
+    if (!artistName.isEmpty()) {
+        // Find the artist id
+        QList<Artist> all = m_db->allArtists();
+        int artistId = -1;
+        for (const Artist &a : all)
+            if (a.name == artistName) { artistId = a.id; break; }
+
+        if (artistId > 0) {
+            m_artistInfoWidget->showBandPage(artistId, m_db);
+            m_artistInfoWidget->setVisible(true);
+        } else {
+            m_artistInfoWidget->setVisible(false);
+        }
+    } else {
+        m_artistInfoWidget->setVisible(false);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Single click: select the album visually and load it into the playlist.

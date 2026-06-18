@@ -47,7 +47,7 @@ public:
     int upsertArtist(const QString &name);
     int upsertAlbum(int artistId, const QString &title, int year,
                     const QString &genre, const QString &artPath);
-    void upsertTrack(const Track &track);
+    int upsertTrack(const Track &track);
 
     // Check if a file needs re-scanning (mtime changed)
     bool trackNeedsUpdate(const QString &filePath, qint64 mtime);
@@ -65,6 +65,22 @@ public:
     Album albumById(int albumId);
     QList<Track>  tracksByAlbum(int albumId);
     QList<Track>  allTracks();
+
+    struct BandMember {
+        int    id         = -1;
+        int    artistId   = -1;   // the band (albumartist)
+        QString personName;
+        QString instrument;
+        int    startYear  = 0;
+        int    endYear    = 0;    // 0 = present / open-ended
+    };
+
+    struct FeaturedArtist {
+        int    id       = -1;
+        int    trackId  = -1;
+        QString personName;
+    };
+
     Artist artistById(int id);
 
     // Browser panel queries.
@@ -86,6 +102,27 @@ public:
 
     // Albums sorted by year DESC (Recently Released).
     QList<Album> albumsRecentlyReleased(int limit = 100);
+
+
+    // Band member / featured artist writes
+    void upsertBandMembers(int artistId, const QList<BandMember> &members);
+    void upsertFeaturedArtists(int trackId, const QStringList &names);
+
+    // Band/person page queries
+    QList<BandMember>    membersOfBand(int artistId);
+    QList<BandMember>    bandsForPerson(const QString &personName);
+    QList<FeaturedArtist> featuredTracksForPerson(const QString &personName);
+
+    struct FeaturedCredit {
+        QString personName;
+        QString trackTitle;
+        QString albumTitle;
+        QString bandName;     // the album artist
+        int     year = 0;
+    };
+
+    // Rich featured-on query for display
+    QList<FeaturedCredit> featuredCreditsForPerson(const QString &personName);
 
 private:
     void createTables();
