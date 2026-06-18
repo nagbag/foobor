@@ -545,8 +545,7 @@ void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> f
 // Does NOT start playback.
 void MainWindow::onAlbumClicked()
 {
-    if (m_dragInProgress) return; // ignore the click that fires after a drag
-
+    if (m_dragInProgress) return;
     QPushButton *btn = qobject_cast<QPushButton *>(sender());
     if (!btn) return;
     int albumId = btn->property("albumId").toInt();
@@ -557,6 +556,12 @@ void MainWindow::onAlbumClicked()
     m_playlistView->setEntries(entries);
     m_gst->setPlaylist(m_playlistView->filePaths());
     startTagLoading();
+
+    // Filter info panel to members active at this album's release year
+    if (m_artistInfoWidget->isVisible()) {
+        int year = m_db->albumById(albumId).year;
+        m_artistInfoWidget->filterToYear(year);
+    }
 }
 
 // Double click: load album and start playing.

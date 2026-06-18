@@ -45,7 +45,9 @@ void ArtistInfoWidget::clear()
 // ---------------------------------------------------------------------------
 void ArtistInfoWidget::showBandPage(int artistId, Database *db)
 {
-    setHtml(renderBandPage(artistId, db));
+    m_currentArtistId = artistId;
+    m_currentDb       = db;
+    setHtml(renderBandPage(artistId, db, 0));
 }
 
 void ArtistInfoWidget::showPersonPage(const QString &personName, Database *db)
@@ -78,7 +80,7 @@ static int instrumentPriority(const QString &instr)
 // Given all BandMember rows for one person, format as:
 // "lead vocals – 2014–present, guitars – 2014, bass – 2014"
 // Roles sharing the same tenure are grouped: "guitars, bass – 2014"
-static QString formatRoles(QList<Database::BandMember> rows)
+static QString formatRoles(QList<Database::BandMember> rows, bool showTenure = true)
 {
     // Sort rows by instrument priority
     std::sort(rows.begin(), rows.end(), [](const Database::BandMember &a,
@@ -106,14 +108,29 @@ static QString formatRoles(QList<Database::BandMember> rows)
     QStringList parts;
     for (const auto &pair : byTenure) {
         QString instrs = pair.second.join(", ");
-        if (pair.first.isEmpty())
+        if (!showTenure || pair.first.isEmpty())
             parts << instrs;
         else
-            parts << instrs + " \u2013 " + pair.first; // –
+            parts << instrs + " \u2013 " + pair.first;
     }
     return parts.join("; ");
 }
-
+// Returns only the BandMember rows active during the given year.
+// If year==0, returns all rows unchanged.
+static QList<Database::BandMember> rowsActiveInYear(
+    const QList<Database::BandMember> &rows, int year)
+{
+    if (year == 0) return rows;
+    QList<Database::BandMember> result;
+    for (const Database::BandMember &r : rows) {
+        int s = r.startYear;
+        int e = r.endYear;
+        if (s > 0 && year < s) continue;
+        if (e > 0 && year > e) continue;
+        result << r;
+    }
+    return result;
+}
 // Is this person currently active? (any role with endYear == 0)
 static bool isCurrent(const QList<Database::BandMember> &rows)
 {
@@ -132,13 +149,27 @@ static int personPriority(const QList<Database::BandMember> &rows)
     return best;
 }
 // ---------------------------------------------------------------------------
-QString ArtistInfoWidget::renderBandPage(int artistId, Database *db)
+QString ArtistInfoWidget::renderBandPage(int artistId, Database *db, int year)
 {
     Artist band = db->artistById(artistId);
     if (band.id < 0) return {};
 
     QString html;
     html += QString("<h2>%1</h2>").arg(band.name.toHtmlEscaped());
+
+    // Returns true if this person was active during the given year.
+    // year==0 means no filter (show everyone).
+    auto activeInYear = [](const QList<Database::BandMember> &rows, int yr) -> bool {
+        if (yr == 0) return true;
+        for (const Database::BandMember &r : rows) {
+            int s = r.startYear;
+            int e = r.endYear;   // 0 = present
+            if (s > 0 && yr < s) continue;
+            if (e > 0 && yr > e) continue;
+            return true;
+        }
+        return false;
+    };
 
     // ── Members ──────────────────────────────────────────────────────────
     QList<Database::BandMember> members = db->membersOfBand(artistId);
@@ -152,10 +183,11 @@ QString ArtistInfoWidget::renderBandPage(int artistId, Database *db)
         using PersonEntry = QPair<QString, QList<Database::BandMember>>;
         QList<PersonEntry> current, former;
         for (auto it = byPerson.constBegin(); it != byPerson.constEnd(); ++it) {
-            if (isCurrent(it.value()))
+            if (!activeInYear(it.value(), year)) continue;  // skip if not on this album
+            if (year > 0 || isCurrent(it.value()))          // year filter = no former split
                 current << qMakePair(it.key(), it.value());
             else
-                former  << qMakePair(it.key(), it.value());
+                former << qMakePair(it.key(), it.value());
         }
 
         auto byInstrument = [](const PersonEntry &a, const PersonEntry &b){
@@ -168,7 +200,9 @@ QString ArtistInfoWidget::renderBandPage(int artistId, Database *db)
             const QString &name = pe.first;
             QString link = QString("<a href='person:%1'>%2</a>")
                                .arg(name.toHtmlEscaped(), name.toHtmlEscaped());
-            QString roles = formatRoles(pe.second).toHtmlEscaped();
+            // When filtering by year: trim to active roles only, hide tenure dates
+            QList<Database::BandMember> activeRows = rowsActiveInYear(pe.second, year);
+            QString roles = formatRoles(activeRows, year == 0).toHtmlEscaped();
             html += QString("<li>%1 <span class='dim'>(%2)</span></li>").arg(link, roles);
         };
 
@@ -191,7 +225,10 @@ QString ArtistInfoWidget::renderBandPage(int artistId, Database *db)
     if (!members.isEmpty()) {
         // Deduplicate person names (same person can appear multiple times
         // with different instruments/tenures).
-        QStringList personNames = byPerson.keys();
+        QStringList personNames;
+        for (auto it = byPerson.constBegin(); it != byPerson.constEnd(); ++it)
+            if (activeInYear(it.value(), year))
+                personNames << it.key();
 
         QString activityHtml;
         for (const QString &name : personNames) {
@@ -209,8 +246,9 @@ QString ArtistInfoWidget::renderBandPage(int artistId, Database *db)
                 continue;
 
             // Summarise this person's roles in THIS band for the subtitle
-            QString rolesSummary = formatRoles(byPerson.value(name)).toHtmlEscaped();
-            QString isCur = isCurrent(byPerson.value(name)) ? "" : "former ";
+            QList<Database::BandMember> activeRows = rowsActiveInYear(byPerson.value(name), year);
+            QString rolesSummary = formatRoles(activeRows, year == 0).toHtmlEscaped();
+            QString isCur = (year == 0 && !isCurrent(byPerson.value(name))) ? "former " : "";
             QString subtitle = rolesSummary.isEmpty()
                                    ? QString()
                                    : QString(" <span class='dim'>(%1%2)</span>").arg(isCur, rolesSummary);
@@ -340,4 +378,9 @@ QString ArtistInfoWidget::renderPersonPage(const QString &personName, Database *
         html += "<p class='dim'>No data found.</p>";
 
     return "<html><body>" + html + "</body></html>";
+}
+void ArtistInfoWidget::filterToYear(int year)
+{
+    if (m_currentArtistId > 0 && m_currentDb)
+        setHtml(renderBandPage(m_currentArtistId, m_currentDb, year));
 }
