@@ -630,15 +630,20 @@ void MainWindow::onAlbumClicked()
 }
 
 // Double click: load album and start playing.
+// Double click: load selected album variant and start playing.
 void MainWindow::onAlbumDoubleClicked(QPushButton *btn)
 {
-    int albumId = btn->property("albumId").toInt();
-    selectAlbumButton(albumId);
+    int primaryId = btn->property("albumId").toInt();
+    selectAlbumButton(primaryId);
 
-    QList<PlaylistEntry> entries = albumEntries(albumId);
+    // Look up the active variant (defaults to the primary ID if not modified by right-click)
+    int activeId = m_selectedVariant.value(primaryId, primaryId);
+
+    QList<PlaylistEntry> entries = albumEntries(activeId);
     m_playlistView->setEntries(entries);
     m_gst->setPlaylist(m_playlistView->filePaths());
     startTagLoading();
+
     if (!entries.isEmpty())
         playTrack(entries.first().filePath);
 }
