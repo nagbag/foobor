@@ -971,6 +971,18 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
                 return false;  // no variants — let default context menu (none) through
 
             QMenu menu(btn);
+
+            // ─── ADD THIS LINE TO FIX THE COLOR ───
+            // This gives it a clean, dark aesthetic that matches your translucent panels
+            menu.setStyleSheet(
+                "QMenu { background-color: #222222; color: #cccccc; border: 1px solid #444444; padding: 4px; }"
+                "QMenu::item { padding: 4px 20px 4px 20px; background: transparent; }"
+                "QMenu::item:selected { background-color: rgba(255, 255, 255, 0.15); color: #ffffff; }"
+                "QMenu::item:disabled { color: #555555; }"
+                "QMenu::separator { height: 1px; background: #444444; margin: 4px 0px; }"
+                );
+            // ──────────────────────────────────────
+
             menu.addAction("Select Version:")->setEnabled(false);
             menu.addSeparator();
 
