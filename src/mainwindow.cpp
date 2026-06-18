@@ -432,6 +432,7 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
         delete item;
     }
     m_albumButtons.clear();
+    m_albumYearLabels.clear();
     m_albumVariants.clear();
     m_selectedVariant.clear();
     m_selectedAlbumId = -1;
@@ -477,6 +478,7 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
         auto *yearLabel = new QLabel(primary.year ? QString::number(primary.year) : "", cell);
         yearLabel->setAlignment(Qt::AlignCenter);
         yearLabel->setStyleSheet("color:#888; font-size:11px;");
+        m_albumYearLabels[primary.id] = yearLabel;
 
         // Small variant indicator
         if (group.variants.size() > 1) {
@@ -1032,6 +1034,11 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
                             b->setText("♪");
                         }
                     }
+
+                    // Update year label to match selected variant
+                    auto ylIt = m_albumYearLabels.find(albumId);
+                    if (ylIt != m_albumYearLabels.end())
+                        ylIt.value()->setText(variant.year ? QString::number(variant.year) : "");
                 });
             }
 

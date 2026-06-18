@@ -844,6 +844,16 @@ static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
         Database::AlbumGroup g;
         g.primary  = members.first();
         g.variants = members;
+
+        // Use the earliest non-zero year across all variants as the display year
+        int earliestYear = 0;
+        for (const Album &v : members) {
+            if (v.year > 0 && (earliestYear == 0 || v.year < earliestYear))
+                earliestYear = v.year;
+        }
+        if (earliestYear > 0)
+            g.primary.year = earliestYear;
+
         groups << g;
     }
     return groups;

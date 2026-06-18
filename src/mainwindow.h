@@ -142,6 +142,7 @@ private:
     QWidget        *m_lyricsPanel   = nullptr;
 
     QHash<int, QPushButton*> m_albumButtons;
+    QHash<int, QLabel*> m_albumYearLabels;
     PlaylistWidget *m_playlistView;
 
     // Toolbar
