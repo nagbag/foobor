@@ -307,7 +307,17 @@ void MainWindow::setupUi()
         "QFrame { background-color: rgba(0,0,0,0.45); border-radius: 6px; }"
         "QLabel { color: #ccc; background: transparent; }"
         "QListWidget { background: transparent; color: #ccc; }"
-        "QScrollArea { background: transparent; }";
+        "QScrollArea { background: transparent; }"
+        "QScrollBar:vertical { background: transparent; width: 6px; margin: 0; border-radius: 3px; }"
+        "QScrollBar::handle:vertical { background: rgba(255,255,255,0.25); border-radius: 3px; min-height: 24px; }"
+        "QScrollBar::handle:vertical:hover { background: rgba(255,255,255,0.4); }"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+        "QScrollBar:horizontal { background: transparent; height: 6px; margin: 0; border-radius: 3px; }"
+        "QScrollBar::handle:horizontal { background: rgba(255,255,255,0.25); border-radius: 3px; min-width: 24px; }"
+        "QScrollBar::handle:horizontal:hover { background: rgba(255,255,255,0.4); }"
+        "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }"
+        "QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }";
     m_nowPlayingPanel->setStyleSheet(defaultPanelStyle);
     m_browserContainer->setStyleSheet(defaultPanelStyle);
     m_albumPanel->setStyleSheet(defaultPanelStyle);
