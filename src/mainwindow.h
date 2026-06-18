@@ -153,6 +153,7 @@ private:
     QSplitter *m_topSplit     = nullptr;
     QSplitter *m_bottomSplit  = nullptr;
     QSplitter *m_artistAlbumSplit = nullptr;
+    QSplitter *m_albumInfoSplit   = nullptr;
 
     ArtistInfoWidget *m_artistInfoWidget = nullptr;
 

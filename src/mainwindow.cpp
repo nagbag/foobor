@@ -298,14 +298,14 @@ void MainWindow::setupUi()
     m_artistInfoWidget = new ArtistInfoWidget(this);
     m_artistInfoWidget->setVisible(false);
 
-    auto *albumInfoSplit = new QSplitter(Qt::Vertical, this);
-    albumInfoSplit->setChildrenCollapsible(false);
-    albumInfoSplit->addWidget(m_albumPanel);
-    albumInfoSplit->addWidget(m_artistInfoWidget);
-    albumInfoSplit->setStretchFactor(0, 3);
-    albumInfoSplit->setStretchFactor(1, 1);
+    m_albumInfoSplit = new QSplitter(Qt::Vertical, this);
+    m_albumInfoSplit->setChildrenCollapsible(false);
+    m_albumInfoSplit->addWidget(m_albumPanel);
+    m_albumInfoSplit->addWidget(m_artistInfoWidget);
+    m_albumInfoSplit->setStretchFactor(0, 3);
+    m_albumInfoSplit->setStretchFactor(1, 1);
 
-    m_artistAlbumSplit->addWidget(albumInfoSplit);
+    m_artistAlbumSplit->addWidget(m_albumInfoSplit);
     m_artistAlbumSplit->setStretchFactor(0, 1);
     m_artistAlbumSplit->setStretchFactor(1, 3);
     m_topSplit->addWidget(m_artistAlbumSplit);
@@ -869,6 +869,7 @@ void MainWindow::saveLayout()
     s.setValue("topSplit",         m_topSplit->saveState());
     s.setValue("bottomSplit",      m_bottomSplit->saveState());
     s.setValue("artistAlbumSplit", m_artistAlbumSplit->saveState());
+    s.setValue("albumInfoSplit", m_albumInfoSplit->saveState());
     m_browserWidget->saveState();
 }
 
@@ -883,6 +884,10 @@ void MainWindow::restoreLayout()
     if (s.contains("topSplit"))         m_topSplit->restoreState(s.value("topSplit").toByteArray());
     if (s.contains("bottomSplit"))      m_bottomSplit->restoreState(s.value("bottomSplit").toByteArray());
     if (s.contains("artistAlbumSplit")) m_artistAlbumSplit->restoreState(s.value("artistAlbumSplit").toByteArray());
+    if (s.contains("albumInfoSplit"))
+        m_albumInfoSplit->restoreState(s.value("albumInfoSplit").toByteArray());
+    else
+        m_albumInfoSplit->setSizes({800, 200});  // default: info panel small at bottom
 
     if (s.contains("volume")) {
         int vol = s.value("volume").toInt();
