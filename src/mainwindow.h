@@ -60,7 +60,7 @@ private slots:
 private:
     void setupUi();
     void loadArtists();
-    void loadAlbumCovers(const QList<Album> &albums);
+    void loadAlbumCovers(const QList<Database::AlbumGroup> &groups);
     void playTrack(const QString &filePath);
     void rebuildGstPlaylist();
     void extractColorPalette(const QPixmap &pixmap);
@@ -155,4 +155,7 @@ private:
     QSplitter *m_artistAlbumSplit = nullptr;
 
     ArtistInfoWidget *m_artistInfoWidget = nullptr;
+
+    QMap<int, QList<Album>> m_albumVariants;    // primaryId → all variants
+    QMap<int, int>          m_selectedVariant;  // primaryId → active variantId
 };

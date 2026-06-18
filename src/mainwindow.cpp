@@ -30,6 +30,8 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QApplication>
+#include <QMenu>
+#include <QAction>
 
 // test commit
 
@@ -133,7 +135,30 @@ MainWindow::MainWindow(QWidget *parent)
 
     loadArtists();
 }
-
+// In mainwindow.cpp, near the top as file-scope helpers:
+static QStringList loadVariantSuffixes()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    QString raw = s.value("library/variantSuffixes",
+                          "Deluxe\n"
+                          "Deluxe Edition\n"
+                          "Deluxe Version\n"
+                          "Instrumental\n"
+                          "Acoustic\n"
+                          "Acoustic Version\n"
+                          "Bonus Track Edition\n"
+                          "Remastered\n"
+                          "Remaster\n"
+                          "Anniversary Edition\n"
+                          "Expanded Edition\n"
+                          "Special Edition"
+                          ).toString();
+    QStringList list;
+    for (const QString &s : raw.split('\n', Qt::SkipEmptyParts))
+        if (!s.trimmed().isEmpty())
+            list << s.trimmed();
+    return list;
+}
 MainWindow::~MainWindow()
 {
     m_scanThread->quit();
@@ -385,20 +410,28 @@ void MainWindow::loadArtists()
 
 
 // ---------------------------------------------------------------------------
-void MainWindow::loadAlbumCovers(const QList<Album> &albums)
+void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
 {
     while (QLayoutItem *item = m_albumGridLayout->takeAt(0)) {
         delete item->widget();
         delete item;
     }
     m_albumButtons.clear();
+    m_albumVariants.clear();
+    m_selectedVariant.clear();
     m_selectedAlbumId = -1;
 
     const int cols = 4;
     int row = 0, col = 0;
     QList<QPair<int, QString>> toLoad;
 
-    for (const Album &album : albums) {
+    for (const Database::AlbumGroup &group : groups) {
+        const Album &primary = group.primary;
+
+        // Store variants (even if only one — simplifies click handling)
+        m_albumVariants[primary.id] = group.variants;
+        m_selectedVariant[primary.id] = primary.id;  // default = primary
+
         auto *cell = new QWidget(m_albumGrid);
         auto *vbox = new QVBoxLayout(cell);
         vbox->setContentsMargins(4, 4, 4, 4);
@@ -408,26 +441,43 @@ void MainWindow::loadAlbumCovers(const QList<Album> &albums)
         artButton->setFixedSize(120, 120);
         artButton->setFlat(true);
         artButton->setText("♪");
-        artButton->setProperty("albumId", album.id);
+        artButton->setProperty("albumId", primary.id);
+        artButton->setProperty("hasVariants", group.variants.size() > 1);
         artButton->installEventFilter(this);
-        QObject::connect(artButton, &QPushButton::clicked, this, &MainWindow::onAlbumClicked);
-        m_albumButtons[album.id] = artButton;
+        QObject::connect(artButton, &QPushButton::clicked,
+                         this, &MainWindow::onAlbumClicked);
+        m_albumButtons[primary.id] = artButton;
 
-        if (!album.artPath.isEmpty())
-            toLoad.append({album.id, album.artPath});
+        if (!primary.artPath.isEmpty())
+            toLoad.append({primary.id, primary.artPath});
 
-        auto *titleLabel = new QLabel(album.title, cell);
+        // Show a small "v" badge in the title if variants exist
+        QString displayTitle = primary.title;
+
+        auto *titleLabel = new QLabel(displayTitle, cell);
         titleLabel->setAlignment(Qt::AlignCenter);
         titleLabel->setWordWrap(true);
         titleLabel->setFixedWidth(120);
 
-        auto *yearLabel = new QLabel(album.year ? QString::number(album.year) : "", cell);
+        auto *yearLabel = new QLabel(primary.year ? QString::number(primary.year) : "", cell);
         yearLabel->setAlignment(Qt::AlignCenter);
         yearLabel->setStyleSheet("color:#888; font-size:11px;");
 
-        vbox->addWidget(artButton);
-        vbox->addWidget(titleLabel);
-        vbox->addWidget(yearLabel);
+        // Small variant indicator
+        if (group.variants.size() > 1) {
+            auto *variantLabel = new QLabel("⊕ versions", cell);
+            variantLabel->setAlignment(Qt::AlignCenter);
+            variantLabel->setStyleSheet("color:#666; font-size:10px;");
+            vbox->addWidget(artButton);
+            vbox->addWidget(titleLabel);
+            vbox->addWidget(yearLabel);
+            vbox->addWidget(variantLabel);
+        } else {
+            vbox->addWidget(artButton);
+            vbox->addWidget(titleLabel);
+            vbox->addWidget(yearLabel);
+        }
+
         static_cast<QGridLayout*>(m_albumGridLayout)->addWidget(cell, row, col);
         if (++col >= cols) { col = 0; ++row; }
     }
@@ -508,18 +558,21 @@ void MainWindow::onBrowserFieldsChanged()
 void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> fieldValues,
                                            int summaryId)
 {
+
+    QStringList suffixes = loadVariantSuffixes();
+
     if (summaryId == 0 || (summaryId < 0 && fieldValues.isEmpty())) {
-        loadAlbumCovers(m_db->albumsByArtist(-1));
+        loadAlbumCovers(m_db->albumGroupsByArtist(-1, suffixes));
         m_artistInfoWidget->setVisible(false);
         return;
     }
     if (summaryId == 1) {
-        loadAlbumCovers(m_db->albumsRecentlyAdded());
+        loadAlbumCovers(m_db->albumGroupsRecentlyAdded(suffixes));
         m_artistInfoWidget->setVisible(false);
         return;
     }
     if (summaryId == 2) {
-        loadAlbumCovers(m_db->albumsRecentlyReleased());
+        loadAlbumCovers(m_db->albumGroupsRecentlyReleased(suffixes));
         m_artistInfoWidget->setVisible(false);
         return;
     }
@@ -528,7 +581,7 @@ void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> f
     for (auto it = fieldValues.constBegin(); it != fieldValues.constEnd(); ++it)
         dbMap[BrowserWidget::fieldName(it.key())] = it.value();
 
-    loadAlbumCovers(m_db->albumsByFieldSelection(dbMap));
+    loadAlbumCovers(m_db->albumGroupsByFieldSelection(dbMap, suffixes));
 
     // Show band info panel only when browsing by album artist
     QString artistName = fieldValues.value(BrowserWidget::Field::AlbumArtist);
@@ -548,6 +601,7 @@ void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> f
     } else {
         m_artistInfoWidget->setVisible(false);
     }
+
 }
 
 // ---------------------------------------------------------------------------
@@ -558,18 +612,19 @@ void MainWindow::onAlbumClicked()
     if (m_dragInProgress) return;
     QPushButton *btn = qobject_cast<QPushButton *>(sender());
     if (!btn) return;
-    int albumId = btn->property("albumId").toInt();
+    int primaryId = btn->property("albumId").toInt();
 
-    selectAlbumButton(albumId);
+    selectAlbumButton(primaryId);
 
-    QList<PlaylistEntry> entries = albumEntries(albumId);
+    // Use selected variant (defaults to primary)
+    int activeId = m_selectedVariant.value(primaryId, primaryId);
+    QList<PlaylistEntry> entries = albumEntries(activeId);
     m_playlistView->setEntries(entries);
     m_gst->setPlaylist(m_playlistView->filePaths());
     startTagLoading();
 
-    // Filter info panel to members active at this album's release year
     if (m_artistInfoWidget->isVisible()) {
-        int year = m_db->albumById(albumId).year;
+        int year = m_db->albumById(activeId).year;
         m_artistInfoWidget->filterToYear(year);
     }
 }
@@ -909,6 +964,44 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
                 onAlbumDoubleClicked(btn);
                 return true;
             }
+        }
+        if (event->type() == QEvent::ContextMenu) {
+            auto it = m_albumVariants.find(albumId);
+            if (it == m_albumVariants.end() || it.value().size() <= 1)
+                return false;  // no variants — let default context menu (none) through
+
+            QMenu menu(btn);
+            menu.addAction("Select Version:")->setEnabled(false);
+            menu.addSeparator();
+
+            int currentVariantId = m_selectedVariant.value(albumId, albumId);
+            for (const Album &variant : it.value()) {
+                QAction *act = menu.addAction(variant.title);
+                act->setCheckable(true);
+                act->setChecked(variant.id == currentVariantId);
+                connect(act, &QAction::triggered, this, [this, albumId, variant]() {
+                    m_selectedVariant[albumId] = variant.id;
+
+                    // Swap button art
+                    auto btnIt = m_albumButtons.find(albumId);
+                    if (btnIt != m_albumButtons.end()) {
+                        QPushButton *b = btnIt.value();
+                        if (!variant.artPath.isEmpty()) {
+                            QMetaObject::invokeMethod(m_coverLoader,
+                                                      [this, albumId, artPath = variant.artPath]{
+                                                          m_coverLoader->loadCovers({{albumId, artPath}});
+                                                      });
+                        } else {
+                            b->setIcon(QIcon());
+                            b->setText("♪");
+                        }
+                    }
+                });
+            }
+
+            auto *me = static_cast<QContextMenuEvent*>(event);
+            menu.exec(me->globalPos());
+            return true;
         }
     }
 

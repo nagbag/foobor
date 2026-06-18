@@ -707,6 +707,33 @@ void SettingsWindow::buildLibraryPage()
     m_libraryScanStatusLabel->setStyleSheet("color: #aaa; font-size: 11px;");
     vbox->addWidget(m_libraryScanStatusLabel);
 
+    auto *suffixGroup = new QGroupBox("Album variant suffixes");
+    auto *suffixVbox  = new QVBoxLayout(suffixGroup);
+
+    auto *suffixHint = new QLabel(
+        "One suffix per line. Albums whose titles differ only by these suffixes "
+        "(in brackets) will be grouped together, e.g. \"Deluxe\", \"Instrumental\".");
+    suffixHint->setWordWrap(true);
+    suffixHint->setStyleSheet("color: #888; font-size: 11px;");
+    suffixVbox->addWidget(suffixHint);
+
+    m_suffixEdit = new QPlainTextEdit;
+    m_suffixEdit->setFixedHeight(120);
+    QSettings qs("MusicPlayer", "musicplayer");
+    m_suffixEdit->setPlainText(qs.value("library/variantSuffixes",
+                                        "Deluxe\nDeluxe Edition\nDeluxe Version\nInstrumental\nAcoustic\n"
+                                        "Acoustic Version\nBonus Track Edition\nRemastered\nRemaster\n"
+                                        "Anniversary Edition\nExpanded Edition\nSpecial Edition").toString());
+    suffixVbox->addWidget(m_suffixEdit);
+
+    auto *suffixSaveBtn = new QPushButton("Save suffixes");
+    suffixVbox->addWidget(suffixSaveBtn);
+    connect(suffixSaveBtn, &QPushButton::clicked, this, [this]{
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("library/variantSuffixes", m_suffixEdit->toPlainText());
+    });
+
+    vbox->addWidget(suffixGroup);
     vbox->addStretch();
     m_stack->addWidget(page);
 

@@ -14,6 +14,7 @@
 #include <QSlider>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
+#include <QPlainTextEdit>
 
 class SpectrumWidget;
 class GstPlayer;
@@ -104,4 +105,5 @@ private:
     QLabel *m_libraryScanStatusLabel = nullptr;
 
     static const QStringList k_swatchNames;
+    QPlainTextEdit *m_suffixEdit = nullptr;
 };

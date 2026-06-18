@@ -103,6 +103,26 @@ public:
     // Albums sorted by year DESC (Recently Released).
     QList<Album> albumsRecentlyReleased(int limit = 100);
 
+    struct AlbumGroup {
+        Album        primary;
+        QList<Album> variants;
+    };
+
+    QList<AlbumGroup> albumGroupsByArtist(int artistId, const QStringList &suffixes);
+    QList<AlbumGroup> albumGroupsByFieldSelection(const QMap<QString,QString> &fieldValues,
+                                                  const QStringList &suffixes);
+    QList<AlbumGroup> albumGroupsRecentlyAdded(const QStringList &suffixes, int limit = 100);
+    QList<AlbumGroup> albumGroupsRecentlyReleased(const QStringList &suffixes, int limit = 100);
+
+    struct FeaturedCredit {
+        QString personName;
+        QString trackTitle;
+        QString albumTitle;
+        QString bandName;
+        int     year = 0;
+    };
+
+    QList<FeaturedCredit> featuredCreditsForPerson(const QString &personName);
 
     // Band member / featured artist writes
     void upsertBandMembers(int artistId, const QList<BandMember> &members);
@@ -112,17 +132,6 @@ public:
     QList<BandMember>    membersOfBand(int artistId);
     QList<BandMember>    bandsForPerson(const QString &personName);
     QList<FeaturedArtist> featuredTracksForPerson(const QString &personName);
-
-    struct FeaturedCredit {
-        QString personName;
-        QString trackTitle;
-        QString albumTitle;
-        QString bandName;     // the album artist
-        int     year = 0;
-    };
-
-    // Rich featured-on query for display
-    QList<FeaturedCredit> featuredCreditsForPerson(const QString &personName);
 
 private:
     void createTables();

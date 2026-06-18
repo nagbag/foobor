@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <ctime>
 #include <cerrno>
+#include <QRegularExpression>
 
 Database::Database() {}
 Database::~Database() { close(); }
@@ -764,4 +765,110 @@ QList<Database::FeaturedCredit> Database::featuredCreditsForPerson(const QString
         list << c;
     }
     return list;
+}
+
+// ---------------------------------------------------------------------------
+// Album variant grouping
+// ---------------------------------------------------------------------------
+
+// Strip known variant suffixes and surrounding brackets/whitespace.
+// "Erra (Deluxe Edition)" → "Erra"
+// "Erra (Deluxe Edition) (Remastered)" → "Erra"  (strips iteratively)
+static QString stripVariantSuffixes(const QString &title, const QStringList &suffixes)
+{
+    QString result = title;
+    bool stripped = true;
+    while (stripped) {
+        stripped = false;
+        for (const QString &suffix : suffixes) {
+            // Match " (suffix)" or " [suffix]" at end, case-insensitive
+            QRegularExpression re(
+                QString("\\s*[\\(\\[]\\s*%1\\s*[\\)\\]]\\s*$")
+                    .arg(QRegularExpression::escape(suffix)),
+                QRegularExpression::CaseInsensitiveOption);
+            QString candidate = result;
+            candidate.remove(re);
+            if (candidate != result) {
+                result = candidate.trimmed();
+                stripped = true;
+            }
+        }
+    }
+    return result;
+}
+
+static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
+                                               const QStringList &suffixes)
+{
+    if (suffixes.isEmpty()) {
+        // No grouping — every album is its own group
+        QList<Database::AlbumGroup> groups;
+        for (const Album &a : albums) {
+            Database::AlbumGroup g;
+            g.primary = a;
+            g.variants << a;
+            groups << g;
+        }
+        return groups;
+    }
+
+    // Map (artistId, strippedTitle) → list of albums
+    // Use a QList of pairs to preserve first-seen order for display
+    QList<QPair<QString, QList<Album>>> ordered;
+    QMap<QString, int> keyToIndex;
+
+    for (const Album &a : albums) {
+        QString stripped = stripVariantSuffixes(a.title, suffixes);
+        QString key = QString("%1\x01%2").arg(a.artistId).arg(stripped.toLower());
+        if (!keyToIndex.contains(key)) {
+            keyToIndex[key] = ordered.size();
+            ordered << qMakePair(key, QList<Album>{});
+        }
+        ordered[keyToIndex[key]].second << a;
+    }
+
+    QList<Database::AlbumGroup> groups;
+    for (auto &pair : ordered) {
+        QList<Album> &members = pair.second;
+
+        // Sort variants: shortest title first (= most likely base release),
+        // ties broken by year asc then title asc
+        std::sort(members.begin(), members.end(), [](const Album &a, const Album &b) {
+            if (a.title.length() != b.title.length())
+                return a.title.length() < b.title.length();
+            if (a.year != b.year)
+                return a.year < b.year;
+            return a.title < b.title;
+        });
+
+        Database::AlbumGroup g;
+        g.primary  = members.first();
+        g.variants = members;
+        groups << g;
+    }
+    return groups;
+}
+
+QList<Database::AlbumGroup> Database::albumGroupsByArtist(int artistId,
+                                                          const QStringList &suffixes)
+{
+    return groupAlbums(albumsByArtist(artistId), suffixes);
+}
+
+QList<Database::AlbumGroup> Database::albumGroupsByFieldSelection(
+    const QMap<QString,QString> &fieldValues, const QStringList &suffixes)
+{
+    return groupAlbums(albumsByFieldSelection(fieldValues), suffixes);
+}
+
+QList<Database::AlbumGroup> Database::albumGroupsRecentlyAdded(
+    const QStringList &suffixes, int limit)
+{
+    return groupAlbums(albumsRecentlyAdded(limit), suffixes);
+}
+
+QList<Database::AlbumGroup> Database::albumGroupsRecentlyReleased(
+    const QStringList &suffixes, int limit)
+{
+    return groupAlbums(albumsRecentlyReleased(limit), suffixes);
 }
