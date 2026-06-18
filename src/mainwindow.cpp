@@ -268,6 +268,9 @@ void MainWindow::setupUi()
             this, &MainWindow::onBrowserFieldsChanged);
     connect(m_browserWidget, &BrowserWidget::selectionChanged,
             this, &MainWindow::onBrowserSelectionChanged);
+    m_artistInfoWidget = new ArtistInfoWidget(this);
+    m_artistInfoWidget->setVisible(false);
+
     connect(m_artistInfoWidget, &ArtistInfoWidget::personLinkClicked,
             this, [this](const QString &name){
                 m_artistInfoWidget->showPersonPage(name, m_db);
@@ -363,7 +366,8 @@ void MainWindow::setupUi()
 
     connect(m_playlistView, &PlaylistWidget::albumDroppedAt,
             this, [this](int albumId, int atTrackIndex) {
-                QList<PlaylistEntry> entries = albumEntries(albumId);
+                int activeId = m_selectedVariant.value(albumId, albumId);
+                QList<PlaylistEntry> entries = albumEntries(activeId);
                 m_playlistView->insertEntries(entries, atTrackIndex);
                 m_gst->setPlaylist(m_playlistView->filePaths());
                 startTagLoading();
