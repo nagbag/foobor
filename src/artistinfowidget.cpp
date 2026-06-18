@@ -23,6 +23,11 @@ void ArtistInfoWidget::applyBaseStyle()
         "  border: none;"
         "  font-size: 12px;"
         "}"
+        "QScrollBar:vertical { background: transparent; width: 6px; margin: 0; border-radius: 3px; }"
+        "QScrollBar::handle:vertical { background: rgba(255,255,255,0.25); border-radius: 3px; min-height: 24px; }"
+        "QScrollBar::handle:vertical:hover { background: rgba(255,255,255,0.4); }"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
         );
     document()->setDefaultStyleSheet(
         "body  { color: #e0e0e0; margin: 8px; }"
