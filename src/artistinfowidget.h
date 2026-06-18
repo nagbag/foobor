@@ -9,6 +9,7 @@ public:
     explicit ArtistInfoWidget(QWidget *parent = nullptr);
 
     void showBandPage(int artistId, Database *db);
+    bool hasBandInfo(int artistId, Database *db);
     void showPersonPage(const QString &personName, Database *db);
     void clear();
 

@@ -41,7 +41,10 @@ void ArtistInfoWidget::clear()
 {
     QTextBrowser::clear();
 }
-
+bool ArtistInfoWidget::hasBandInfo(int artistId, Database *db)
+{
+    return !db->membersOfBand(artistId).isEmpty();
+}
 // ---------------------------------------------------------------------------
 void ArtistInfoWidget::showBandPage(int artistId, Database *db)
 {

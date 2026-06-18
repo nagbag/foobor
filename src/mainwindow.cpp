@@ -539,7 +539,7 @@ void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> f
         for (const Artist &a : all)
             if (a.name == artistName) { artistId = a.id; break; }
 
-        if (artistId > 0) {
+        if (artistId > 0 && m_artistInfoWidget->hasBandInfo(artistId, m_db)) {
             m_artistInfoWidget->showBandPage(artistId, m_db);
             m_artistInfoWidget->setVisible(true);
         } else {
