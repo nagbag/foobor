@@ -279,10 +279,20 @@ void MainWindow::setupUi()
 
     m_albumScroll = new QScrollArea(this);
     m_albumScroll->setWidgetResizable(true);
+
+    // Outer container pins the grid to top-left regardless of album count
+    auto *albumScrollContents = new QWidget();
+    auto *albumScrollVBox = new QVBoxLayout(albumScrollContents);
+    albumScrollVBox->setContentsMargins(0, 0, 0, 0);
+    albumScrollVBox->setSpacing(0);
+
     m_albumGrid = new QWidget();
     m_albumGridLayout = new QGridLayout(m_albumGrid);
     m_albumGridLayout->setSpacing(8);
-    m_albumScroll->setWidget(m_albumGrid);
+
+    albumScrollVBox->addWidget(m_albumGrid, 0, Qt::AlignTop | Qt::AlignLeft);
+    albumScrollVBox->addStretch(1);
+    m_albumScroll->setWidget(albumScrollContents);
     m_albumPanel = makePanel("Albums", m_albumScroll, this);
 
     m_artistInfoWidget = new ArtistInfoWidget(this);
@@ -354,6 +364,7 @@ void MainWindow::setupUi()
     m_playlistPanel->setStyleSheet(defaultPanelStyle);
     m_albumScroll->setStyleSheet("background: transparent;");
     m_albumScroll->viewport()->setStyleSheet("background: transparent;");
+    albumScrollContents->setStyleSheet("background: transparent;");
     m_albumGrid->setStyleSheet("background: transparent;");
 
     // ── Connections ──────────────────────────────────────────────────────────
@@ -485,7 +496,6 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
         static_cast<QGridLayout*>(m_albumGridLayout)->addWidget(cell, row, col);
         if (++col >= cols) { col = 0; ++row; }
     }
-    static_cast<QGridLayout*>(m_albumGridLayout)->setRowStretch(row + 1, 1);
 
     if (!toLoad.isEmpty()) {
         QMetaObject::invokeMethod(m_coverLoader, [this, toLoad]{
