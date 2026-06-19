@@ -58,6 +58,8 @@ signals:
 
 public slots:
     void updateEntryTags(int index, QHash<QString,QString> tags);
+    void invertSelection();
+    void removeSelected();
 
 private slots:
     void saveHeaderState();

@@ -256,15 +256,7 @@ void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event)
                             ? "Remove track"
                             : QString("Remove %1 tracks").arg(selectedIndices.size());
         QAction *removeAct = menu.addAction(label);
-        connect(removeAct, &QAction::triggered, this, [this, selectedIndices] {
-            QList<int> sorted = selectedIndices;
-            // Descending so earlier indices stay valid as we remove
-            std::sort(sorted.begin(), sorted.end(), std::greater<int>());
-            for (int idx : sorted)
-                m_entries.removeAt(idx);
-            rebuild();
-            emit entriesChanged();
-        });
+        connect(removeAct, &QAction::triggered, this, &PlaylistWidget::removeSelected);
         menu.addSeparator();
     }
 
@@ -466,4 +458,26 @@ void PlaylistWidget::paintEvent(QPaintEvent *event)
                           {viewport()->width(), y + nub} };
     p.drawPolygon(leftTri, 3);
     p.drawPolygon(rightTri, 3);
+}
+void PlaylistWidget::invertSelection()
+{
+    for (auto it = m_itemToEntry.constBegin(); it != m_itemToEntry.constEnd(); ++it)
+        it.key()->setSelected(!it.key()->isSelected());
+}
+
+void PlaylistWidget::removeSelected()
+{
+    QList<int> indices;
+    for (QTreeWidgetItem *item : selectedItems()) {
+        auto it = m_itemToEntry.constFind(item);
+        if (it != m_itemToEntry.constEnd())
+            indices << it.value();
+    }
+    if (indices.isEmpty()) return;
+
+    std::sort(indices.begin(), indices.end(), std::greater<int>());
+    for (int idx : indices)
+        m_entries.removeAt(idx);
+    rebuild();
+    emit entriesChanged();
 }

@@ -27,14 +27,16 @@ static constexpr unsigned s_ignoredMasks[] = {
 };
 
 static const QList<ShortcutDef> s_defs = {
-    { "play_pause",    "Play / Pause",     "Ctrl+P",     true  },
-    { "next_track",    "Next Track",       "Ctrl+Right", true  },
-    { "prev_track",    "Previous Track",   "Ctrl+Left",  true  },
-    { "vol_up",        "Volume Up",        "Ctrl+Up",    true  },
-    { "vol_down",      "Volume Down",      "Ctrl+Down",  true  },
-    { "seek_fwd",      "Seek Forward 5s",  "Shift+Right",false },
-    { "seek_back",     "Seek Back 5s",     "Shift+Left", false },
-    { "open_settings", "Open Settings",    "Ctrl+,",     false },
+    { "play_pause",        "Play / Pause",           "Ctrl+P",     true  },
+    { "next_track",        "Next Track",             "Ctrl+Right", true  },
+    { "prev_track",        "Previous Track",         "Ctrl+Left",  true  },
+    { "vol_up",            "Volume Up",              "Ctrl+Up",    true  },
+    { "vol_down",          "Volume Down",            "Ctrl+Down",  true  },
+    { "seek_fwd",          "Seek Forward 5s",        "Shift+Right",false },
+    { "seek_back",         "Seek Back 5s",           "Shift+Left", false },
+    { "open_settings",     "Open Settings",          "Ctrl+,",     false },
+    { "invert_selection",  "Playlist: Invert Selection", "Ctrl+A", false },
+    { "remove_selected",   "Playlist: Remove Selected",  "Delete", false },
     };
 
 const QList<ShortcutDef> &GlobalShortcutManager::definitions()

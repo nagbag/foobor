@@ -158,6 +158,10 @@ MainWindow::MainWindow(QWidget *parent)
                     m_gst->seek(qMax(0LL, (qint64)m_seekBar->value() - 5000));
                 } else if (id == "open_settings") {
                     m_settingsWindow->openPage(SettingsWindow::PageLibrary);
+                } else if (id == "invert_selection") {
+                    m_playlistView->invertSelection();
+                } else if (id == "remove_selected") {
+                    m_playlistView->removeSelected();
                 }
             });
 
