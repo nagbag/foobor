@@ -419,6 +419,10 @@ void MainWindow::setupUi()
         m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
     });
 
+    connect(m_playlistView, &PlaylistWidget::entriesChanged, this, [this]{
+        m_gst->setPlaylist(m_playlistView->filePaths());
+    });
+
     connect(m_spectrumWidget2, &SpectrumWidget::settingsRequested, this, [this]{
         m_settingsWindow->openPage(SettingsWindow::PageSpectrum);
     });

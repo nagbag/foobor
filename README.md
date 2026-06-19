@@ -29,7 +29,7 @@ A foobar2000-like music player for Linux.
   </table>
 </div>
 
-## Roadmap
+## Roadmap (mostly in priority order)
 
 ### Fixes
 * [x] Lyrics
@@ -38,19 +38,29 @@ A foobar2000-like music player for Linux.
 * [x] Refresh library
 * [x] Scroll bar on album artist view (only loads correctly when playing a track for the first time)
 * [x] Centred text on album view grid
-- [ ] Album art load times
-- [ ] Browser is weird (views other than albumartist don't always work)
+- [ ] Shortcuts
+	- [ ] Global
+	- [ ] Make new ones
+	- [ ] Delete entries
+	- [ ] Select change in volume
 - [ ] Playlist
 	- [ ] Draggable selection
 	- [ ] Remove songs
 	- [ ] View and change tags
 	- [ ] Custom grouping
-
+- [ ] Volume is too loud
+- [ ] Album art load times
+- [ ] Browser is weird (views other than albumartist don't always work)
 
 ### Short-Term
-- [ ] Settings should be accessible from representative panels (like playlist)
-- [ ] last.fm integration
 - [ ] replaygain
+- [ ] Spectrum and background animation toggle
+- [ ] Settings should be accessible from representative panels (like playlist)
+- [ ] Albums context menu where user can select (Studio Albums, EPs, Singles, Demos)
+- [ ] last.fm integration
+- [ ] Configurable output device
+- [ ] Playlist support (removing album grouping?)
+- [ ] Wiki links for artists or bands?
 - [ ] Click on lyrics to seek
 - [ ] Proper multi-artist, multi-genre, etc... support for database
 - [ ] As well as album-artist drop down, add genre

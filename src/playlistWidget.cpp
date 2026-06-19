@@ -14,6 +14,8 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QScrollBar>
+#include <algorithm>
+
 
 // Mime type we accept from the album grid
 static const char *kAlbumMime = "application/x-albumid";
@@ -23,7 +25,7 @@ PlaylistWidget::PlaylistWidget(QWidget *parent)
 {
     setRootIsDecorated(false);
     setSelectionBehavior(QAbstractItemView::SelectRows);
-    setSelectionMode(QAbstractItemView::SingleSelection);
+    setSelectionMode(QAbstractItemView::ExtendedSelection);
     setAlternatingRowColors(false);
     header()->setStretchLastSection(true);
     header()->setSectionsMovable(false);
@@ -240,6 +242,32 @@ QString PlaylistWidget::resolveFormat(const QString &fmt, const PlaylistEntry &e
 void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event)
 {
     QMenu menu(this);
+
+    // Collect selected track indices — skip group-header rows
+    QList<int> selectedIndices;
+    for (QTreeWidgetItem *item : selectedItems()) {
+        auto it = m_itemToEntry.constFind(item);
+        if (it != m_itemToEntry.constEnd())
+            selectedIndices << it.value();
+    }
+
+    if (!selectedIndices.isEmpty()) {
+        QString label = selectedIndices.size() == 1
+                            ? "Remove track"
+                            : QString("Remove %1 tracks").arg(selectedIndices.size());
+        QAction *removeAct = menu.addAction(label);
+        connect(removeAct, &QAction::triggered, this, [this, selectedIndices] {
+            QList<int> sorted = selectedIndices;
+            // Descending so earlier indices stay valid as we remove
+            std::sort(sorted.begin(), sorted.end(), std::greater<int>());
+            for (int idx : sorted)
+                m_entries.removeAt(idx);
+            rebuild();
+            emit entriesChanged();
+        });
+        menu.addSeparator();
+    }
+
     QAction *settingsAct = menu.addAction("Playlist Settings…");
     connect(settingsAct, &QAction::triggered, this, &PlaylistWidget::settingsRequested);
     menu.exec(event->globalPos());
