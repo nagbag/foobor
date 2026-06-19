@@ -17,6 +17,7 @@ A foobar2000-like music player for Linux.
 - Playlist view with resizeable, customisable columns for custom tags
 - Settings and layout save between sessions
 - Album grouping (instrumental, deluxe, etc...)
+- Global and local shortcuts
 - Animated background which changes based on playback state
 
 <div align="center">
@@ -36,9 +37,14 @@ A foobar2000-like music player for Linux.
 * [x] Playlist playing order
 * [x] Refresh library
 * [x] Scroll bar on album artist view (only loads correctly when playing a track for the first time)
+* [x] Centred text on album view grid
 - [ ] Album art load times
-- [ ] Custom grouping
-- [ ] Centred text on album view grid
+- [ ] Browser is weird (views other than albumartist don't always work)
+- [ ] Playlist
+	- [ ] Draggable selection
+	- [ ] Remove songs
+	- [ ] View and change tags
+	- [ ] Custom grouping
 
 
 ### Short-Term
@@ -51,6 +57,7 @@ A foobar2000-like music player for Linux.
 	- [ ] two-column layout with genre and style
 - [ ] Playlist sortable columns
 * [x] Database BANDMEMBERS support
+* [ ] Clickable links from the "albumartistinfo" pane
 
 ### Long-Term
 - [ ] Be able to view and change tags in-app

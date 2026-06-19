@@ -144,6 +144,7 @@ private:
 
     QHash<int, QPushButton*> m_albumButtons;
     QHash<int, QLabel*> m_albumYearLabels;
+    QHash<int, QLabel*> m_albumTitleLabels;
     PlaylistWidget *m_playlistView;
 
     // Toolbar

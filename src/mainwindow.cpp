@@ -464,6 +464,7 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
     }
     m_albumButtons.clear();
     m_albumYearLabels.clear();
+    m_albumTitleLabels.clear();
     m_albumVariants.clear();
     m_selectedVariant.clear();
     m_selectedAlbumId = -1;
@@ -505,6 +506,7 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
         titleLabel->setAlignment(Qt::AlignCenter);
         titleLabel->setWordWrap(true);
         titleLabel->setFixedWidth(120);
+        m_albumTitleLabels[primary.id] = titleLabel;
 
         auto *yearLabel = new QLabel(primary.year ? QString::number(primary.year) : "", cell);
         yearLabel->setAlignment(Qt::AlignCenter);
@@ -1070,6 +1072,10 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
                     auto ylIt = m_albumYearLabels.find(albumId);
                     if (ylIt != m_albumYearLabels.end())
                         ylIt.value()->setText(variant.year ? QString::number(variant.year) : "");
+                    // Update title label to match selected variant
+                    auto tlIt = m_albumTitleLabels.find(albumId);
+                    if (tlIt != m_albumTitleLabels.end())
+                        tlIt.value()->setText(variant.title);
                 });
             }
 
