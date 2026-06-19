@@ -15,6 +15,7 @@
 #include "lyricswidget.h"
 #include "browserwidget.h"
 #include "artistinfowidget.h"
+#include "globalshortcutmanager.h"
 
 #include <QMainWindow>
 #include <QListWidget>
@@ -160,4 +161,6 @@ private:
 
     QMap<int, QList<Album>> m_albumVariants;    // primaryId → all variants
     QMap<int, int>          m_selectedVariant;  // primaryId → active variantId
+
+    GlobalShortcutManager *m_shortcutManager = nullptr;
 };

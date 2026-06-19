@@ -15,6 +15,7 @@
 #include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QPlainTextEdit>
+#include "globalshortcutmanager.h"
 
 class SpectrumWidget;
 class GstPlayer;
@@ -23,7 +24,7 @@ class SettingsWindow : public QDialog
 {
     Q_OBJECT
 public:
-    enum Page { PagePlaylist = 0, PageColours = 1, PageSpectrum = 2, PageLibrary = 3 };
+    enum Page { PagePlaylist = 0, PageColours = 1, PageSpectrum = 2, PageLibrary = 3, PageShortcuts = 4 };
     explicit SettingsWindow(QWidget *parent = nullptr);
 
     void openPage(Page page);
@@ -42,6 +43,7 @@ signals:
     void colourSettingsChanged();
     void hardScanRequested(const QString &folder);
     void softScanRequested(const QString &folder);
+    void shortcutsChanged();
 
 private:
     void buildPlaylistPage();
@@ -57,6 +59,15 @@ private:
     void applySpectrumSettings();   // pushes UI values → SpectrumWidget + saves
 
     void buildLibraryPage();
+
+    void buildShortcutsPage();
+    void loadShortcutSettings();
+    void saveShortcutSettings();
+
+    // Shortcuts page
+    QTableWidget *m_shortcutTable = nullptr;
+
+    QList<QCheckBox*> m_globalChecks;
 
     // Library page
     QLabel      *m_libraryFolderLabel = nullptr;

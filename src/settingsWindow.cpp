@@ -10,6 +10,7 @@
 #include <QFileDialog>
 #include <QStandardPaths>
 #include <QMessageBox>
+#include <QKeySequenceEdit>
 
 // ---------------------------------------------------------------------------
 // Static data
@@ -57,6 +58,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     m_categoryList->addItem("Colours");
     m_categoryList->addItem("Spectrum");
     m_categoryList->addItem("Library");
+    m_categoryList->addItem("Shortcuts");
     root->addWidget(m_categoryList);
 
     auto *sep = new QFrame(this);
@@ -71,6 +73,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     buildColoursPage();    // index 1
     buildSpectrumPage();   // index 2
     buildLibraryPage();    // index 3
+    buildShortcutsPage();   // index 4
 
     connect(m_categoryList, &QListWidget::currentRowChanged,
             m_stack, &QStackedWidget::setCurrentIndex);
@@ -780,4 +783,97 @@ void SettingsWindow::setScanProgress(const QString &msg)
 {
     if (m_libraryScanStatusLabel)
         m_libraryScanStatusLabel->setText(msg);
+}
+void SettingsWindow::buildShortcutsPage()
+{
+    auto *page = new QWidget;
+    auto *vbox = new QVBoxLayout(page);
+    vbox->setContentsMargins(12, 12, 12, 12);
+    vbox->setSpacing(8);
+
+    auto *hint = new QLabel(
+        "Click a shortcut cell and press a key combo to rebind. "
+        "\"Global\" shortcuts fire even when the player is not focused.");
+    hint->setWordWrap(true);
+    hint->setStyleSheet("color: #888; font-size: 11px;");
+    vbox->addWidget(hint);
+
+    const auto &defs = GlobalShortcutManager::definitions();
+    m_shortcutTable = new QTableWidget(defs.size(), 3);
+    m_shortcutTable->setHorizontalHeaderLabels({"Action", "Shortcut", "Global"});
+    m_shortcutTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    m_shortcutTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_shortcutTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    m_shortcutTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_shortcutTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_shortcutTable->verticalHeader()->setVisible(false);
+    m_globalChecks.clear();
+
+    QSettings s("MusicPlayer", "musicplayer");
+    for (int i = 0; i < defs.size(); ++i) {
+        const ShortcutDef &def = defs[i];
+
+        auto *nameItem = new QTableWidgetItem(def.displayName);
+        nameItem->setFlags(nameItem->flags() & ~Qt::ItemIsEditable);
+        m_shortcutTable->setItem(i, 0, nameItem);
+
+        QString current = s.value("shortcuts/" + def.id, def.defaultKey).toString();
+        auto *kse = new QKeySequenceEdit(QKeySequence(current));
+        m_shortcutTable->setCellWidget(i, 1, kse);
+
+        // Global checkbox — centred in cell
+        auto *cell   = new QWidget;
+        auto *hbox   = new QHBoxLayout(cell);
+        hbox->setContentsMargins(0, 0, 0, 0);
+        hbox->setAlignment(Qt::AlignCenter);
+        auto *chk = new QCheckBox;
+        bool isGlobal = s.value("shortcuts/" + def.id + "_global",
+                                def.defaultGlobal).toBool();
+        chk->setChecked(isGlobal);
+        hbox->addWidget(chk);
+        m_shortcutTable->setCellWidget(i, 2, cell);
+        m_globalChecks.append(chk);
+    }
+
+    vbox->addWidget(m_shortcutTable, 1);
+
+    auto *buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Apply |
+        QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults);
+
+    connect(buttons, &QDialogButtonBox::accepted, this, [this] {
+        saveShortcutSettings();
+        emit shortcutsChanged();
+        accept();
+    });
+    connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this] {
+        saveShortcutSettings();
+        emit shortcutsChanged();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this, [this] {
+        const auto &defs = GlobalShortcutManager::definitions();
+        for (int i = 0; i < defs.size() && i < m_shortcutTable->rowCount(); ++i) {
+            auto *kse = qobject_cast<QKeySequenceEdit *>(m_shortcutTable->cellWidget(i, 1));
+            if (kse) kse->setKeySequence(QKeySequence(defs[i].defaultKey));
+            if (i < m_globalChecks.size())
+                m_globalChecks[i]->setChecked(defs[i].defaultGlobal);
+        }
+    });
+
+    vbox->addWidget(buttons);
+    m_stack->addWidget(page);
+}
+void SettingsWindow::saveShortcutSettings()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    const auto &defs = GlobalShortcutManager::definitions();
+    for (int i = 0; i < defs.size() && i < m_shortcutTable->rowCount(); ++i) {
+        auto *kse = qobject_cast<QKeySequenceEdit *>(m_shortcutTable->cellWidget(i, 1));
+        if (kse)
+            s.setValue("shortcuts/" + defs[i].id, kse->keySequence().toString());
+        if (i < m_globalChecks.size())
+            s.setValue("shortcuts/" + defs[i].id + "_global",
+                       m_globalChecks[i]->isChecked());
+    }
 }

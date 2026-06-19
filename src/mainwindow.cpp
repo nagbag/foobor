@@ -89,6 +89,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     setupUi();  // m_playlistView created here
 
+    m_shortcutManager = new GlobalShortcutManager(this);
+
     m_tagLoader = new TagLoader();
     m_tagThread = new QThread(this);
     m_tagLoader->moveToThread(m_tagThread);
@@ -132,6 +134,35 @@ MainWindow::MainWindow(QWidget *parent)
                     m_scanner->scan({folder}, Scanner::SoftScan);
                 });
             });
+
+    connect(m_shortcutManager, &GlobalShortcutManager::activated,
+            this, [this](const QString &id) {
+                if (id == "play_pause") {
+                    onPlayPauseClicked();
+                } else if (id == "next_track") {
+                    QStringList paths = m_playlistView->filePaths();
+                    int next = m_currentPlaylistRow + 1;
+                    if (next < paths.size()) playTrack(paths[next]);
+                } else if (id == "prev_track") {
+                    QStringList paths = m_playlistView->filePaths();
+                    int prev = m_currentPlaylistRow - 1;
+                    if (prev >= 0) playTrack(paths[prev]);
+                } else if (id == "vol_up") {
+                    m_volumeSlider->setValue(qMin(100, m_volumeSlider->value() + 5));
+                } else if (id == "vol_down") {
+                    m_volumeSlider->setValue(qMax(0, m_volumeSlider->value() - 5));
+                } else if (id == "seek_fwd") {
+                    m_gst->seek(qMin((qint64)m_seekBar->maximum(),
+                                     (qint64)m_seekBar->value() + 5000));
+                } else if (id == "seek_back") {
+                    m_gst->seek(qMax(0LL, (qint64)m_seekBar->value() - 5000));
+                } else if (id == "open_settings") {
+                    m_settingsWindow->openPage(SettingsWindow::PageLibrary);
+                }
+            });
+
+    connect(m_settingsWindow, &SettingsWindow::shortcutsChanged,
+            m_shortcutManager, &GlobalShortcutManager::reload);
 
     loadArtists();
 }

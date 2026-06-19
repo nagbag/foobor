@@ -8,6 +8,7 @@ set(CMAKE_AUTOUIC ON)
 
 find_package(Qt5 REQUIRED COMPONENTS Core Widgets Sql OpenGL Concurrent)
 find_package(PkgConfig REQUIRED)
+find_package(Qt5 COMPONENTS X11Extras REQUIRED)
 pkg_check_modules(TAGLIB   REQUIRED taglib)
 pkg_check_modules(GST      REQUIRED gstreamer-1.0)
 pkg_check_modules(GST_APP  REQUIRED gstreamer-app-1.0)
@@ -37,6 +38,7 @@ add_executable(musicplayer
     src/browserwidget.h  src/browserwidget.cpp
     src/browserwidget.cpp src/browserwidget.h
     src/artistinfowidget.cpp src/artistinfowidget.h
+    src/globalshortcutmanager.h src/globalshortcutmanager.cpp
 )
 
 target_include_directories(musicplayer PRIVATE
@@ -54,9 +56,12 @@ target_link_libraries(musicplayer PRIVATE
     Qt5::Sql
     Qt5::OpenGL
     Qt5::Concurrent
+    Qt5::X11Extras
     ${TAGLIB_LIBRARIES}
     ${GST_LIBRARIES}
     ${GST_APP_LIBRARIES}
     ${GST_AUD_LIBRARIES}
     GL
+    X11
+    xcb
 )
