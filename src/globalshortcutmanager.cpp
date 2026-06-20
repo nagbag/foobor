@@ -43,7 +43,49 @@ const QList<ShortcutDef> &GlobalShortcutManager::definitions()
 {
     return s_defs;
 }
+QList<ShortcutBinding> GlobalShortcutManager::loadBindings()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    QList<ShortcutBinding> result;
+    int n = s.beginReadArray("shortcuts/bindings");
+    if (n == 0) {
+        s.endArray();
+        // First run after upgrading — migrate the old one-key-per-action format.
+        for (const ShortcutDef &def : s_defs) {
+            ShortcutBinding b;
+            b.id     = def.id;
+            b.key    = s.value("shortcuts/" + def.id, def.defaultKey).toString();
+            b.global = s.value("shortcuts/" + def.id + "_global", def.defaultGlobal).toBool();
+            if (!b.key.isEmpty())
+                result.append(b);
+        }
+        saveBindings(result);
+        return result;
+    }
+    for (int i = 0; i < n; ++i) {
+        s.setArrayIndex(i);
+        ShortcutBinding b;
+        b.id     = s.value("id").toString();
+        b.key    = s.value("key").toString();
+        b.global = s.value("global").toBool();
+        result.append(b);
+    }
+    s.endArray();
+    return result;
+}
 
+void GlobalShortcutManager::saveBindings(const QList<ShortcutBinding> &bindings)
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    s.beginWriteArray("shortcuts/bindings");
+    for (int i = 0; i < bindings.size(); ++i) {
+        s.setArrayIndex(i);
+        s.setValue("id",     bindings[i].id);
+        s.setValue("key",    bindings[i].key);
+        s.setValue("global", bindings[i].global);
+    }
+    s.endArray();
+}
 // ── Conversion helpers ──────────────────────────────────────────────────────
 
 static unsigned qtModToX11(Qt::KeyboardModifiers m)
@@ -158,58 +200,47 @@ void GlobalShortcutManager::ungrabAll()
 
 void GlobalShortcutManager::grabAll()
 {
-    QSettings s("MusicPlayer", "musicplayer");
+    QList<ShortcutBinding> bindings = loadBindings();
 
     Display *disp = QX11Info::display();
     Window   root = QX11Info::appRootWindow();
-
-    // Find the parent widget for local QShortcuts
     QWidget *parentWidget = qobject_cast<QWidget *>(parent());
 
     if (disp)
         XSetErrorHandler(x11ErrIgnore);
 
-    for (const ShortcutDef &def : s_defs) {
-        QString keyStr  = s.value("shortcuts/" + def.id, def.defaultKey).toString();
-        bool    isGlobal = s.value("shortcuts/" + def.id + "_global",
-                                def.defaultGlobal).toBool();
-
-        QKeySequence seq(keyStr);
+    for (const ShortcutBinding &b : bindings) {
+        QKeySequence seq(b.key);
         if (seq.isEmpty()) continue;
 
         int combined = seq[0];
         auto mods  = Qt::KeyboardModifiers(combined & Qt::KeyboardModifierMask);
         int  qtKey = combined & ~Qt::KeyboardModifierMask;
 
-        if (isGlobal && disp) {
+        if (b.global && disp) {
             KeySym sym = qtKeyToKeySym(qtKey);
             if (sym == NoSymbol) {
-                qWarning() << "GlobalShortcutManager: no keysym for" << keyStr;
+                qWarning() << "GlobalShortcutManager: no keysym for" << b.key;
                 continue;
             }
             int keycode = XKeysymToKeycode(disp, sym);
             if (keycode == 0) {
-                qWarning() << "GlobalShortcutManager: no keycode for" << keyStr;
+                qWarning() << "GlobalShortcutManager: no keycode for" << b.key;
                 continue;
             }
             unsigned modMask = qtModToX11(mods);
             for (unsigned ign : s_ignoredMasks)
                 XGrabKey(disp, keycode, modMask | ign, root,
                          False, GrabModeAsync, GrabModeAsync);
-            m_grabs.append({ def.id, keycode, modMask });
+            m_grabs.append({ b.id, keycode, modMask });
 
-        } else if (!isGlobal && parentWidget) {
+        } else if (!b.global && parentWidget) {
             auto *sc = new QShortcut(seq, parentWidget);
-            connect(sc, &QShortcut::activated, this, [this, id = def.id]{
+            connect(sc, &QShortcut::activated, this, [this, id = b.id]{
                 emit activated(id);
             });
             m_localShortcuts.append(sc);
         }
-    }
-
-    if (disp) {
-        XFlush(disp);
-        XSetErrorHandler(nullptr);
     }
 }
 

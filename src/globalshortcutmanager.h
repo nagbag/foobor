@@ -12,12 +12,19 @@ struct ShortcutDef {
     QString defaultKey;
     bool    defaultGlobal;
 };
-
+struct ShortcutBinding {
+    QString id;       // matches ShortcutDef::id
+    QString key;
+    bool    global;
+};
 class GlobalShortcutManager : public QObject, public QAbstractNativeEventFilter
 {
     Q_OBJECT
 public:
     static const QList<ShortcutDef> &definitions();
+
+    static QList<ShortcutBinding> loadBindings();
+    static void saveBindings(const QList<ShortcutBinding> &bindings);
 
     explicit GlobalShortcutManager(QObject *parent = nullptr);
     ~GlobalShortcutManager() override;

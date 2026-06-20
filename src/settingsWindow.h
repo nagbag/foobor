@@ -61,13 +61,13 @@ private:
     void buildLibraryPage();
 
     void buildShortcutsPage();
-    void loadShortcutSettings();
+    void addShortcutRow(const QString &actionId, const QString &key, bool global);
     void saveShortcutSettings();
 
     // Shortcuts page
     QTableWidget *m_shortcutTable = nullptr;
 
-    QList<QCheckBox*> m_globalChecks;
+
 
     // Library page
     QLabel      *m_libraryFolderLabel = nullptr;

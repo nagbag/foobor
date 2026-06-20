@@ -793,49 +793,39 @@ void SettingsWindow::buildShortcutsPage()
 
     auto *hint = new QLabel(
         "Click a shortcut cell and press a key combo to rebind. "
-        "\"Global\" shortcuts fire even when the player is not focused.");
+        "\"Global\" shortcuts fire even when the player is not focused. "
+        "A command can have more than one shortcut — use Add Shortcut below.");
     hint->setWordWrap(true);
     hint->setStyleSheet("color: #888; font-size: 11px;");
     vbox->addWidget(hint);
 
-    const auto &defs = GlobalShortcutManager::definitions();
-    m_shortcutTable = new QTableWidget(defs.size(), 3);
-    m_shortcutTable->setHorizontalHeaderLabels({"Action", "Shortcut", "Global"});
+    auto *addRow = new QHBoxLayout;
+    auto *addActionCombo = new QComboBox;
+    for (const ShortcutDef &def : GlobalShortcutManager::definitions())
+        addActionCombo->addItem(def.displayName, def.id);
+    auto *addBtn = new QPushButton("Add Shortcut");
+    addRow->addWidget(addActionCombo, 1);
+    addRow->addWidget(addBtn);
+    vbox->addLayout(addRow);
+
+    m_shortcutTable = new QTableWidget(0, 4);
+    m_shortcutTable->setHorizontalHeaderLabels({"Action", "Shortcut", "Global", ""});
     m_shortcutTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_shortcutTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_shortcutTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    m_shortcutTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
     m_shortcutTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_shortcutTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_shortcutTable->verticalHeader()->setVisible(false);
-    m_globalChecks.clear();
 
-    QSettings s("MusicPlayer", "musicplayer");
-    for (int i = 0; i < defs.size(); ++i) {
-        const ShortcutDef &def = defs[i];
-
-        auto *nameItem = new QTableWidgetItem(def.displayName);
-        nameItem->setFlags(nameItem->flags() & ~Qt::ItemIsEditable);
-        m_shortcutTable->setItem(i, 0, nameItem);
-
-        QString current = s.value("shortcuts/" + def.id, def.defaultKey).toString();
-        auto *kse = new QKeySequenceEdit(QKeySequence(current));
-        m_shortcutTable->setCellWidget(i, 1, kse);
-
-        // Global checkbox — centred in cell
-        auto *cell   = new QWidget;
-        auto *hbox   = new QHBoxLayout(cell);
-        hbox->setContentsMargins(0, 0, 0, 0);
-        hbox->setAlignment(Qt::AlignCenter);
-        auto *chk = new QCheckBox;
-        bool isGlobal = s.value("shortcuts/" + def.id + "_global",
-                                def.defaultGlobal).toBool();
-        chk->setChecked(isGlobal);
-        hbox->addWidget(chk);
-        m_shortcutTable->setCellWidget(i, 2, cell);
-        m_globalChecks.append(chk);
-    }
+    for (const ShortcutBinding &b : GlobalShortcutManager::loadBindings())
+        addShortcutRow(b.id, b.key, b.global);
 
     vbox->addWidget(m_shortcutTable, 1);
+
+    connect(addBtn, &QPushButton::clicked, this, [this, addActionCombo]{
+        addShortcutRow(addActionCombo->currentData().toString(), QString(), false);
+    });
 
     auto *buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Apply |
@@ -852,28 +842,64 @@ void SettingsWindow::buildShortcutsPage()
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this, [this] {
-        const auto &defs = GlobalShortcutManager::definitions();
-        for (int i = 0; i < defs.size() && i < m_shortcutTable->rowCount(); ++i) {
-            auto *kse = qobject_cast<QKeySequenceEdit *>(m_shortcutTable->cellWidget(i, 1));
-            if (kse) kse->setKeySequence(QKeySequence(defs[i].defaultKey));
-            if (i < m_globalChecks.size())
-                m_globalChecks[i]->setChecked(defs[i].defaultGlobal);
-        }
+        m_shortcutTable->setRowCount(0);
+        for (const ShortcutDef &def : GlobalShortcutManager::definitions())
+            addShortcutRow(def.id, def.defaultKey, def.defaultGlobal);
     });
 
     vbox->addWidget(buttons);
     m_stack->addWidget(page);
 }
+
+void SettingsWindow::addShortcutRow(const QString &actionId, const QString &key, bool global)
+{
+    QString displayName = actionId;
+    for (const ShortcutDef &def : GlobalShortcutManager::definitions())
+        if (def.id == actionId) { displayName = def.displayName; break; }
+
+    int row = m_shortcutTable->rowCount();
+    m_shortcutTable->insertRow(row);
+
+    auto *nameItem = new QTableWidgetItem(displayName);
+    nameItem->setFlags(nameItem->flags() & ~Qt::ItemIsEditable);
+    nameItem->setData(Qt::UserRole, actionId);
+    m_shortcutTable->setItem(row, 0, nameItem);
+
+    auto *kse = new QKeySequenceEdit(QKeySequence(key));
+    m_shortcutTable->setCellWidget(row, 1, kse);
+
+    auto *globalCell = new QWidget;
+    auto *gHBox = new QHBoxLayout(globalCell);
+    gHBox->setContentsMargins(0, 0, 0, 0);
+    gHBox->setAlignment(Qt::AlignCenter);
+    auto *chk = new QCheckBox;
+    chk->setChecked(global);
+    gHBox->addWidget(chk);
+    m_shortcutTable->setCellWidget(row, 2, globalCell);
+
+    auto *removeBtn = new QPushButton("✕");
+    removeBtn->setFixedWidth(28);
+    m_shortcutTable->setCellWidget(row, 3, removeBtn);
+    connect(removeBtn, &QPushButton::clicked, this, [this, removeBtn]{
+        for (int r = 0; r < m_shortcutTable->rowCount(); ++r) {
+            if (m_shortcutTable->cellWidget(r, 3) == removeBtn) {
+                m_shortcutTable->removeRow(r);
+                break;
+            }
+        }
+    });
+}
 void SettingsWindow::saveShortcutSettings()
 {
-    QSettings s("MusicPlayer", "musicplayer");
-    const auto &defs = GlobalShortcutManager::definitions();
-    for (int i = 0; i < defs.size() && i < m_shortcutTable->rowCount(); ++i) {
-        auto *kse = qobject_cast<QKeySequenceEdit *>(m_shortcutTable->cellWidget(i, 1));
-        if (kse)
-            s.setValue("shortcuts/" + defs[i].id, kse->keySequence().toString());
-        if (i < m_globalChecks.size())
-            s.setValue("shortcuts/" + defs[i].id + "_global",
-                       m_globalChecks[i]->isChecked());
+    QList<ShortcutBinding> bindings;
+    for (int row = 0; row < m_shortcutTable->rowCount(); ++row) {
+        ShortcutBinding b;
+        b.id = m_shortcutTable->item(row, 0)->data(Qt::UserRole).toString();
+        auto *kse = qobject_cast<QKeySequenceEdit *>(m_shortcutTable->cellWidget(row, 1));
+        b.key = kse ? kse->keySequence().toString() : QString();
+        auto *chk = m_shortcutTable->cellWidget(row, 2)->findChild<QCheckBox *>();
+        b.global = chk && chk->isChecked();
+        bindings.append(b);
     }
+    GlobalShortcutManager::saveBindings(bindings);
 }
