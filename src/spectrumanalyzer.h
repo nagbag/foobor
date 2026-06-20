@@ -10,6 +10,9 @@ public:
 
     explicit SpectrumAnalyzer(QObject *parent = nullptr);
 
+    void setEnabled(bool enabled);
+
+
 public slots:
     // Connected to GstPlayer::pcmAvailable — called from GStreamer thread,
     // Qt queues it safely via Qt::QueuedConnection.
@@ -21,4 +24,6 @@ signals:
 private:
     void fft(QVector<float> &re, QVector<float> &im);
     QVector<float> computeBands(const QVector<float> &samples, int fftSize);
+    bool m_enabled = true;
+
 };

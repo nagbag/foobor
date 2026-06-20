@@ -241,6 +241,37 @@ void SettingsWindow::buildColoursPage()
     vbox->setContentsMargins(12, 12, 12, 12);
     vbox->setSpacing(12);
 
+    m_bgAnimationsCheck = new QCheckBox("Enable animated background", page);
+    {
+        QSettings s("MusicPlayer", "musicplayer");
+        m_bgAnimationsCheck->setChecked(s.value("background/animationsEnabled", true).toBool());
+    }
+    vbox->addWidget(m_bgAnimationsCheck);
+
+    m_bgStopMinimizedCheck  = new QCheckBox("Stop background animation when minimised", page);
+    m_bgStopNotExposedCheck = new QCheckBox("Stop background animation when not visible (covered or minimised)", page);
+    {
+        QSettings s("MusicPlayer", "musicplayer");
+        QString mode = s.value("background/stopMode", "minimized").toString();
+        m_bgStopMinimizedCheck->setChecked(mode != "notExposed");
+        m_bgStopNotExposedCheck->setChecked(mode == "notExposed");
+    }
+    connect(m_bgStopMinimizedCheck, &QCheckBox::toggled, this, [this](bool on){
+        if (on) m_bgStopNotExposedCheck->setChecked(false);
+    });
+    connect(m_bgStopNotExposedCheck, &QCheckBox::toggled, this, [this](bool on){
+        if (on) m_bgStopMinimizedCheck->setChecked(false);
+    });
+    auto updateBgSubChecks = [this](bool enabled){
+        m_bgStopMinimizedCheck->setEnabled(enabled);
+        m_bgStopNotExposedCheck->setEnabled(enabled);
+    };
+    updateBgSubChecks(m_bgAnimationsCheck->isChecked());
+    connect(m_bgAnimationsCheck, &QCheckBox::toggled, this, updateBgSubChecks);
+
+    vbox->addWidget(m_bgStopMinimizedCheck);
+    vbox->addWidget(m_bgStopNotExposedCheck);
+
     auto *palGroup = new QGroupBox("Current album palette");
     auto *palHBox  = new QHBoxLayout(palGroup);
     palHBox->setSpacing(6);
@@ -301,12 +332,20 @@ void SettingsWindow::buildColoursPage()
         QDialogButtonBox::Ok | QDialogButtonBox::Apply | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, this, [this]{
         saveColourSettings();
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("background/animationsEnabled", m_bgAnimationsCheck->isChecked());
+        s.setValue("background/stopMode", m_bgStopNotExposedCheck->isChecked() ? "notExposed" : "minimized");
         emit colourSettingsChanged();
+        emit performanceSettingsChanged();
         accept();
     });
     connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this]{
         saveColourSettings();
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("background/animationsEnabled", m_bgAnimationsCheck->isChecked());
+        s.setValue("background/stopMode", m_bgStopNotExposedCheck->isChecked() ? "notExposed" : "minimized");
         emit colourSettingsChanged();
+        emit performanceSettingsChanged();
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     vbox->addWidget(buttons);
@@ -324,6 +363,40 @@ void SettingsWindow::buildSpectrumPage()
     auto *vbox  = new QVBoxLayout(page);
     vbox->setContentsMargins(12, 12, 12, 12);
     vbox->setSpacing(12);
+
+    auto *perfGroup = new QGroupBox("Performance");
+    auto *perfForm  = new QFormLayout(perfGroup);
+    m_spectrumAnimationsCheck = new QCheckBox("Enable spectrum animation");
+    {
+        QSettings s("MusicPlayer", "musicplayer");
+        m_spectrumAnimationsCheck->setChecked(s.value("spectrum/animationsEnabled", true).toBool());
+    }
+    perfForm->addRow(m_spectrumAnimationsCheck);
+    vbox->addWidget(perfGroup);
+
+    m_spectrumStopMinimizedCheck  = new QCheckBox("Stop spectrum when minimised");
+    m_spectrumStopNotExposedCheck = new QCheckBox("Stop spectrum when not visible (covered or minimised)");
+    {
+        QSettings s("MusicPlayer", "musicplayer");
+        QString mode = s.value("spectrum/stopMode", "minimized").toString();
+        m_spectrumStopMinimizedCheck->setChecked(mode != "notExposed");
+        m_spectrumStopNotExposedCheck->setChecked(mode == "notExposed");
+    }
+    connect(m_spectrumStopMinimizedCheck, &QCheckBox::toggled, this, [this](bool on){
+        if (on) m_spectrumStopNotExposedCheck->setChecked(false);
+    });
+    connect(m_spectrumStopNotExposedCheck, &QCheckBox::toggled, this, [this](bool on){
+        if (on) m_spectrumStopMinimizedCheck->setChecked(false);
+    });
+    auto updateSpecSubChecks = [this](bool enabled){
+        m_spectrumStopMinimizedCheck->setEnabled(enabled);
+        m_spectrumStopNotExposedCheck->setEnabled(enabled);
+    };
+    updateSpecSubChecks(m_spectrumAnimationsCheck->isChecked());
+    connect(m_spectrumAnimationsCheck, &QCheckBox::toggled, this, updateSpecSubChecks);
+
+    perfForm->addRow(m_spectrumStopMinimizedCheck);
+    perfForm->addRow(m_spectrumStopNotExposedCheck);
 
     // ── Bars ─────────────────────────────────────────────────────────────────
     auto *barsGroup = new QGroupBox("Bars");
@@ -459,10 +532,19 @@ void SettingsWindow::buildSpectrumPage()
 
     connect(buttons, &QDialogButtonBox::accepted, this, [this]{
         applySpectrumSettings();
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("spectrum/animationsEnabled", m_spectrumAnimationsCheck->isChecked());
+        s.setValue("spectrum/stopMode", m_spectrumStopNotExposedCheck->isChecked() ? "notExposed" : "minimized");
+        emit performanceSettingsChanged();
         accept();
     });
-    connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked,
-            this, &SettingsWindow::applySpectrumSettings);
+    connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this]{
+        applySpectrumSettings();
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("spectrum/animationsEnabled", m_spectrumAnimationsCheck->isChecked());
+        s.setValue("spectrum/stopMode", m_spectrumStopNotExposedCheck->isChecked() ? "notExposed" : "minimized");
+        emit performanceSettingsChanged();
+    });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this, [this]{
         // Reset UI to defaults — does not apply until OK/Apply

@@ -1,10 +1,12 @@
 #include "spectrumanalyzer.h"
 #include <QtMath>
 #include <algorithm>
+#include <QApplication>
 
 SpectrumAnalyzer::SpectrumAnalyzer(QObject *parent)
     : QObject(parent)
-{}
+{
+}
 
 // ---------------------------------------------------------------------------
 void SpectrumAnalyzer::fft(QVector<float> &re, QVector<float> &im)
@@ -82,6 +84,7 @@ QVector<float> SpectrumAnalyzer::computeBands(const QVector<float> &samples, int
 // ---------------------------------------------------------------------------
 void SpectrumAnalyzer::onPcmAvailable(const float *data, int frameCount, int channels)
 {
+    if (!m_enabled) return;
     int fftSize = 512;
     while (fftSize < frameCount && fftSize < 4096) fftSize <<= 1;
 
@@ -92,3 +95,4 @@ void SpectrumAnalyzer::onPcmAvailable(const float *data, int frameCount, int cha
     }
     emit spectrumReady(computeBands(left, fftSize), computeBands(right, fftSize));
 }
+void SpectrumAnalyzer::setEnabled(bool enabled) { m_enabled = enabled; }

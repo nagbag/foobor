@@ -12,6 +12,9 @@ public:
     explicit BalatroBgWidget(QWidget *parent = nullptr);
     void setColors(const QColor &c1, const QColor &c2, const QColor &c3);
     void setPlaying(bool playing);
+    void setAnimationsEnabled(bool enabled);
+    enum class StopMode { Minimized, NotExposed };
+    void setStopMode(StopMode mode);
 
 signals:
     void resized();
@@ -30,6 +33,11 @@ private:
     float m_blend   = 0.0f;  // 0 = paused, 1 = playing
     float m_shaderTime  = 0.0f;
     qint64 m_lastElapsed = 0;
+    bool shouldRender() const;
+    bool m_animationsEnabled = true;
+    StopMode m_stopMode = StopMode::Minimized;
 };
+
+
 
 // test commit

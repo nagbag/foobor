@@ -45,6 +45,7 @@ signals:
     void softScanRequested(const QString &folder);
     void shortcutsChanged();
     void volumeSettingsChanged();
+    void performanceSettingsChanged();
 
 private:
     void buildPlaylistPage();
@@ -68,7 +69,8 @@ private:
     // Shortcuts page
     QTableWidget *m_shortcutTable = nullptr;
 
-
+    QCheckBox *m_bgAnimationsCheck = nullptr;
+    QCheckBox *m_spectrumAnimationsCheck = nullptr;
 
     // Library page
     QLabel      *m_libraryFolderLabel = nullptr;
@@ -122,4 +124,9 @@ private:
     QDoubleSpinBox *m_volMin = nullptr;
     QDoubleSpinBox *m_volMax = nullptr;
     QDoubleSpinBox *m_volStep = nullptr;
+
+    QCheckBox *m_bgStopMinimizedCheck = nullptr;
+    QCheckBox *m_bgStopNotExposedCheck = nullptr;
+    QCheckBox *m_spectrumStopMinimizedCheck = nullptr;
+    QCheckBox *m_spectrumStopNotExposedCheck = nullptr;
 };

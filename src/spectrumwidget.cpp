@@ -8,6 +8,8 @@
 #include <QDebug>
 #include <QMenu>
 #include <QContextMenuEvent>
+#include <QApplication>
+#include <QWindow>
 
 SpectrumWidget::SpectrumWidget(QWidget *parent)
     : QWidget(parent)
@@ -19,7 +21,8 @@ SpectrumWidget::SpectrumWidget(QWidget *parent)
     resizeBands(m_bandCount);
 
     connect(&m_decayTimer, &QTimer::timeout, this, &SpectrumWidget::decay);
-    m_decayTimer.start(1000 / m_frameRate);
+    m_decayTimer.setInterval(1000 / m_frameRate);
+    updateTimerState();
 }
 
 // ---------------------------------------------------------------------------
@@ -141,6 +144,7 @@ void SpectrumWidget::loadSettings()
 
 void SpectrumWidget::onSpectrumReady(QVector<float> left, QVector<float> right)
 {
+    if (!shouldAnimate()) return;
     for (int i = 0; i < m_bandCount; ++i) {
         m_targetLeft[i]  = left[i];
         m_targetRight[i] = right[i];
@@ -235,4 +239,69 @@ void SpectrumWidget::contextMenuEvent(QContextMenuEvent *event)
     QAction *act = menu.addAction("Spectrum Settings…");
     connect(act, &QAction::triggered, this, &SpectrumWidget::settingsRequested);
     menu.exec(event->globalPos());
+}
+bool SpectrumWidget::shouldAnimate() const
+{
+    if (!m_animationsEnabled || !isVisible())
+        return false;
+    QWidget *topLevel = window();
+    if (!topLevel)
+        return true;
+    if (topLevel->isMinimized())
+        return false;
+    if (m_stopMode == StopMode::NotExposed) {
+        if (QWindow *handle = topLevel->windowHandle()) {
+            if (!handle->isExposed())
+                return false;
+        }
+    }
+    return true;
+}
+
+void SpectrumWidget::updateTimerState()
+{
+    bool should = shouldAnimate();
+    if (should && !m_decayTimer.isActive())
+        m_decayTimer.start();
+    else if (!should && m_decayTimer.isActive())
+        m_decayTimer.stop();
+}
+
+void SpectrumWidget::setAnimationsEnabled(bool enabled)
+{
+    m_animationsEnabled = enabled;
+    updateTimerState();
+}
+
+
+
+void SpectrumWidget::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    if (!m_topLevelWindow) {
+        if (QWindow *handle = window()->windowHandle()) {
+            m_topLevelWindow = handle;
+            connect(handle, &QWindow::visibilityChanged,
+                    this, &SpectrumWidget::updateTimerState);
+            handle->installEventFilter(this);
+        }
+    }
+    updateTimerState();
+}
+
+void SpectrumWidget::hideEvent(QHideEvent *event)
+{
+    QWidget::hideEvent(event);
+    updateTimerState();
+}
+void SpectrumWidget::setStopMode(StopMode mode)
+{
+    m_stopMode = mode;
+    updateTimerState();
+}
+bool SpectrumWidget::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_topLevelWindow && event->type() == QEvent::Expose)
+        updateTimerState();
+    return QWidget::eventFilter(watched, event);
 }

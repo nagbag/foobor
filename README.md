@@ -39,9 +39,9 @@ A foobar2000-like music player for Linux.
 * [x] Scroll bar on album artist view (only loads correctly when playing a track for the first time)
 * [x] Centred text on album view grid
 - [ ] Shortcuts
-	- [ ] Global
-	- [ ] Make new ones
-	- [ ] Delete entries
+	* [x] Global
+	* [x] Make new ones
+	* [x] Delete entries
 	- [ ] Select change in volume
 - [ ] Playlist
 	* [x] Draggable selection
@@ -49,14 +49,15 @@ A foobar2000-like music player for Linux.
 	- [ ] View and change tags
 	- [ ] Custom grouping
 	- [ ] Right-click -> copy (path, name, artist, album artist)
-- [ ] Volume is too loud
+* [x] Volume is too loud
 - [ ] Album art load times
 - [ ] Browser is weird (views other than albumartist don't always work)
+- [ ] When clicking on an album to see it while currently in a playlist, make a copy of current playlist, allow restoration of that playlist
 
 ### Short-Term
 - [ ] Change album sort order incoming tracks
 - [ ] replaygain
-- [ ] Spectrum and background animation toggle
+* [x] Spectrum and background animation toggle
 - [ ] Settings should be accessible from representative panels (like playlist)
 - [ ] Albums context menu where user can select (Studio Albums, EPs, Singles, Demos)
 - [ ] last.fm integration

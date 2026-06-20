@@ -1,5 +1,7 @@
 #include "balatrowidget.h"
 #include <QOpenGLFunctions>
+#include <QApplication>
+#include <QWindow>
 
 static const char *vertSrc = R"(
 #version 330 core
@@ -75,11 +77,14 @@ void main() {
 }
 )";
 
+
 BalatroBgWidget::BalatroBgWidget(QWidget *parent)
     : QOpenGLWidget(parent)
     , m_c1(Qt::black), m_c2(Qt::black), m_c3(Qt::black)
 {
-    connect(&m_timer, &QTimer::timeout, this, QOverload<>::of(&BalatroBgWidget::update));
+    connect(&m_timer, &QTimer::timeout, this, [this]{
+        if (shouldRender()) update();
+    });
     m_timer.start(16); // ~60fps
     m_elapsed.start();
 }
@@ -144,4 +149,31 @@ void BalatroBgWidget::paintGL()
 void BalatroBgWidget::setPlaying(bool playing)
 {
     m_playing = playing;
+}
+bool BalatroBgWidget::shouldRender() const
+{
+    if (!m_animationsEnabled || !isVisible())
+        return false;
+    QWidget *topLevel = window();
+    if (!topLevel)
+        return true;
+    if (topLevel->isMinimized())
+        return false;
+    if (m_stopMode == StopMode::NotExposed) {
+        if (QWindow *handle = topLevel->windowHandle()) {
+            if (!handle->isExposed())
+                return false;
+        }
+    }
+    return true;
+}
+void BalatroBgWidget::setStopMode(StopMode mode)
+{
+    m_stopMode = mode;
+}
+
+
+void BalatroBgWidget::setAnimationsEnabled(bool enabled)
+{
+    m_animationsEnabled = enabled;
 }

@@ -481,6 +481,27 @@ void MainWindow::setupUi()
     m_settingsWindow->setSpectrumWidget(m_spectrumWidget2);
     m_settingsWindow->setGstPlayer(m_gst);
     m_settingsWindow->setAttribute(Qt::WA_DeleteOnClose, false);
+
+    auto applyPerformanceSettings = [this]{
+        QSettings s("MusicPlayer", "musicplayer");
+        bool bgEnabled = s.value("background/animationsEnabled", true).toBool();
+        bool specEnabled = s.value("spectrum/animationsEnabled", true).toBool();
+        QString bgMode = s.value("background/stopMode", "minimized").toString();
+        QString specMode = s.value("spectrum/stopMode", "minimized").toString();
+
+        m_bgWidget->setAnimationsEnabled(bgEnabled);
+        m_bgWidget->setStopMode(bgMode == "notExposed"
+                                    ? BalatroBgWidget::StopMode::NotExposed : BalatroBgWidget::StopMode::Minimized);
+
+        m_spectrumAnalyzer->setEnabled(specEnabled);
+        m_spectrumWidget2->setAnimationsEnabled(specEnabled);
+        m_spectrumWidget2->setStopMode(specMode == "notExposed"
+                                           ? SpectrumWidget::StopMode::NotExposed : SpectrumWidget::StopMode::Minimized);
+    };
+    applyPerformanceSettings();
+    connect(m_settingsWindow, &SettingsWindow::performanceSettingsChanged,
+            this, applyPerformanceSettings);
+
     connect(m_settingsWindow, &SettingsWindow::volumeSettingsChanged,
             this, &MainWindow::applyVolumeRange);
 

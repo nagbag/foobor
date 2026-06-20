@@ -4,6 +4,12 @@
 #include <QTimer>
 #include <QColor>
 
+class QShowEvent;
+class QHideEvent;
+class QShowEvent;
+class QHideEvent;
+class QWindow;
+
 class SpectrumWidget : public QWidget
 {
     Q_OBJECT
@@ -52,6 +58,10 @@ public:
     float freqDecayScale()        const { return m_freqDecayScale; }
     float amplitudeScale()        const { return m_amplitudeScale; }
 
+    void setAnimationsEnabled(bool enabled);
+
+    enum class StopMode { Minimized, NotExposed };
+    void setStopMode(StopMode mode);
 
     void saveSettings() const;
     void loadSettings();
@@ -62,6 +72,9 @@ public slots:
 protected:
     void paintEvent(QPaintEvent *) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
     void decay();
@@ -95,6 +108,13 @@ private:
     QColor m_barColor  { 100, 200, 255 };
     QColor m_peakColor { 255, 255, 255 };
     bool   m_showPeaks { false };
+
+    QWindow *m_topLevelWindow = nullptr;
+
+    bool shouldAnimate() const;
+    void updateTimerState();
+    bool m_animationsEnabled = true;
+    StopMode m_stopMode = StopMode::Minimized;
 
 signals:
     void settingsRequested();
