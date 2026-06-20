@@ -2,6 +2,7 @@
 #include <QDebug>
 #include <gst/app/gstappsink.h>
 #include <gst/audio/audio.h>
+#include <cmath>
 
 // ---------------------------------------------------------------------------
 GstPlayer::GstPlayer(QObject *parent)
@@ -175,13 +176,21 @@ void GstPlayer::seek(qint64 ms)
                                 ms * GST_MSECOND);
 }
 
-void GstPlayer::setVolume(int percent)
+void GstPlayer::setVolume(double percent)
 {
-    if (m_playbin)
-        g_object_set(m_playbin, "volume",
-                     static_cast<double>(percent) / 100.0, nullptr);
+    if (m_playbin) {
+        double linear = std::pow(percent / 100.0, 3.0);
+        g_object_set(m_playbin, "volume", linear, nullptr);
+    }
 }
-
+double GstPlayer::volume() const
+{
+    if (!m_playbin) return 0.0;
+    double linear = 1.0;
+    g_object_get(m_playbin, "volume", &linear, nullptr);
+    if (linear < 0.0) linear = 0.0;
+    return std::cbrt(linear) * 100.0;
+}
 bool GstPlayer::isPlaying() const
 {
     if (!m_playbin) return false;

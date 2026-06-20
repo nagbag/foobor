@@ -44,6 +44,7 @@ signals:
     void hardScanRequested(const QString &folder);
     void softScanRequested(const QString &folder);
     void shortcutsChanged();
+    void volumeSettingsChanged();
 
 private:
     void buildPlaylistPage();
@@ -117,4 +118,8 @@ private:
 
     static const QStringList k_swatchNames;
     QPlainTextEdit *m_suffixEdit = nullptr;
+
+    QDoubleSpinBox *m_volMin = nullptr;
+    QDoubleSpinBox *m_volMax = nullptr;
+    QDoubleSpinBox *m_volStep = nullptr;
 };

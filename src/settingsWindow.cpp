@@ -737,6 +737,46 @@ void SettingsWindow::buildLibraryPage()
     });
 
     vbox->addWidget(suffixGroup);
+    auto *volGroup = new QGroupBox("Volume");
+    auto *volForm  = new QFormLayout(volGroup);
+
+    m_volMin = new QDoubleSpinBox;
+    m_volMin->setRange(0.0, 100.0);
+    m_volMin->setDecimals(1);
+    m_volMin->setSingleStep(0.5);
+    m_volMin->setSuffix("%");
+    volForm->addRow("Minimum volume:", m_volMin);
+
+    m_volMax = new QDoubleSpinBox;
+    m_volMax->setRange(0.0, 100.0);
+    m_volMax->setDecimals(1);
+    m_volMax->setSingleStep(0.5);
+    m_volMax->setSuffix("%");
+    volForm->addRow("Maximum volume:", m_volMax);
+
+    m_volStep = new QDoubleSpinBox;
+    m_volStep->setRange(0.1, 50.0);
+    m_volStep->setDecimals(1);
+    m_volStep->setSingleStep(0.1);
+    m_volStep->setSuffix("%");
+    volForm->addRow("Volume step (shortcut):", m_volStep);
+
+    QSettings vs("MusicPlayer", "musicplayer");
+    m_volMin->setValue(vs.value("volume/min", 0.0).toDouble());
+    m_volMax->setValue(vs.value("volume/max", 100.0).toDouble());
+    m_volStep->setValue(vs.value("volume/step", 5.0).toDouble());
+
+    auto *volSaveBtn = new QPushButton("Save volume settings");
+    volForm->addRow(volSaveBtn);
+    connect(volSaveBtn, &QPushButton::clicked, this, [this]{
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("volume/min", m_volMin->value());
+        s.setValue("volume/max", m_volMax->value());
+        s.setValue("volume/step", m_volStep->value());
+        emit volumeSettingsChanged();
+    });
+
+    vbox->addWidget(volGroup);
     vbox->addStretch();
     m_stack->addWidget(page);
 

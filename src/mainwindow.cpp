@@ -49,6 +49,31 @@ static QWidget *makePanel(const QString &title, QWidget *content, QWidget *paren
     return frame;
 }
 
+static double sliderToDisplayPercent(int sliderValue) { return sliderValue / 10.0; }
+static int displayPercentToSlider(double percent) { return qRound(percent * 10.0); }
+static constexpr int kVolumeSyncIdleMs       = 100;   // resting poll rate
+static constexpr int kVolumeSyncBurstMs      = 10;    // poll rate while actively changing
+static constexpr int kVolumeSyncBurstWindowMs = 2000; // how long to stay bursty after last change
+
+static double displayToRawVolume(double displayPercent)
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    double min = s.value("volume/min", 0.0).toDouble();
+    double max = s.value("volume/max", 100.0).toDouble();
+    if (min > max) std::swap(min, max);
+    return min + (displayPercent / 100.0) * (max - min);
+}
+
+static double rawToDisplayVolume(double rawPercent)
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    double min = s.value("volume/min", 0.0).toDouble();
+    double max = s.value("volume/max", 100.0).toDouble();
+    if (min > max) std::swap(min, max);
+    if (max - min < 0.0001) return 0.0;
+    return qBound(0.0, (rawPercent - min) / (max - min) * 100.0, 100.0);
+}
+
 static QString formatMs(qint64 ms)
 {
     qint64 secs = ms / 1000;
@@ -148,9 +173,15 @@ MainWindow::MainWindow(QWidget *parent)
                     int prev = m_currentPlaylistRow - 1;
                     if (prev >= 0) playTrack(paths[prev]);
                 } else if (id == "vol_up") {
-                    m_volumeSlider->setValue(qMin(100, m_volumeSlider->value() + 1));
+                    QSettings vs("MusicPlayer", "musicplayer");
+                    double step = vs.value("volume/step", 5.0).toDouble();
+                    double next = qMin(100.0, sliderToDisplayPercent(m_volumeSlider->value()) + step);
+                    m_volumeSlider->setValue(displayPercentToSlider(next));
                 } else if (id == "vol_down") {
-                    m_volumeSlider->setValue(qMax(0, m_volumeSlider->value() - 1));
+                    QSettings vs("MusicPlayer", "musicplayer");
+                    double step = vs.value("volume/step", 5.0).toDouble();
+                    double next = qMax(0.0, sliderToDisplayPercent(m_volumeSlider->value()) - step);
+                    m_volumeSlider->setValue(displayPercentToSlider(next));
                 } else if (id == "seek_fwd") {
                     m_gst->seek(qMin((qint64)m_seekBar->maximum(),
                                      (qint64)m_seekBar->value() + 5000));
@@ -267,8 +298,8 @@ void MainWindow::setupUi()
 
     auto *volIcon  = new QLabel("🔊", this);
     m_volumeSlider = new QSlider(Qt::Horizontal, this);
-    m_volumeSlider->setRange(0, 100);
-    m_volumeSlider->setValue(70);
+    m_volumeSlider->setRange(0, 1000);   // always 0-100% display, regardless of volume/min,max
+    m_volumeSlider->setValue(displayPercentToSlider(70.0));
     m_volumeSlider->setFixedWidth(100);
     m_volumeSlider->setToolTip("Volume");
 
@@ -407,6 +438,16 @@ void MainWindow::setupUi()
     connect(m_playPauseButton, &QPushButton::clicked,         this, &MainWindow::onPlayPauseClicked);
     connect(m_volumeSlider, &QSlider::valueChanged, this, &MainWindow::onVolumeChanged);
 
+    connect(m_volumeSlider, &QSlider::sliderPressed,  this, [this]{ m_volumeSliderBeingDragged = true; });
+    connect(m_volumeSlider, &QSlider::sliderReleased, this, [this]{ m_volumeSliderBeingDragged = false; });
+
+    m_volumeSyncTimer = new QTimer(this);
+    connect(m_volumeSyncTimer, &QTimer::timeout, this, &MainWindow::pollExternalVolume);
+    m_volumeSyncTimer->start(kVolumeSyncIdleMs);
+    m_lastExternalVolumeActivity.start();
+
+    applyVolumeRange();
+
     connect(m_playlistView, &PlaylistWidget::trackDoubleClicked,
             this, &MainWindow::onTrackDoubleClicked);
 
@@ -440,6 +481,8 @@ void MainWindow::setupUi()
     m_settingsWindow->setSpectrumWidget(m_spectrumWidget2);
     m_settingsWindow->setGstPlayer(m_gst);
     m_settingsWindow->setAttribute(Qt::WA_DeleteOnClose, false);
+    connect(m_settingsWindow, &SettingsWindow::volumeSettingsChanged,
+            this, &MainWindow::applyVolumeRange);
 
     connect(m_settingsWindow, &SettingsWindow::playlistSettingsChanged,
             m_playlistView, &PlaylistWidget::applySettings);
@@ -775,11 +818,25 @@ void MainWindow::onPositionChanged(qint64 position)
         m_timeLabel->setText(formatMs(position) + " / " + formatMs(dur));
     }
 }
-
-void MainWindow::onVolumeChanged(int value)
+void MainWindow::applyVolumeRange()
 {
-    m_gst->setVolume(value);
+    double rawNow = m_gst->volume();
+
+    QSettings s("MusicPlayer", "musicplayer");
+    double min = s.value("volume/min", 0.0).toDouble();
+    double max = s.value("volume/max", 100.0).toDouble();
+    if (min > max) std::swap(min, max);
+
+    double clampedRaw = qBound(min, rawNow, max);
+
+    m_settingVolumeProgrammatically = true;
+    m_volumeSlider->setValue(displayPercentToSlider(rawToDisplayVolume(clampedRaw)));
+    m_settingVolumeProgrammatically = false;
+
+    if (!qFuzzyCompare(clampedRaw, rawNow))
+        m_gst->setVolume(clampedRaw);
 }
+
 
 // ---------------------------------------------------------------------------
 void MainWindow::onScanClicked()
@@ -909,6 +966,7 @@ void MainWindow::saveLayout()
     QSettings s("MusicPlayer", "musicplayer");
     s.setValue("geometry",         saveGeometry());
     s.setValue("m_mainSplit",        m_mainSplit->saveState());
+    s.setValue("volume", m_gst->volume());
     s.setValue("topSplit",         m_topSplit->saveState());
     s.setValue("bottomSplit",      m_bottomSplit->saveState());
     s.setValue("artistAlbumSplit", m_artistAlbumSplit->saveState());
@@ -933,9 +991,18 @@ void MainWindow::restoreLayout()
         m_albumInfoSplit->setSizes({800, 200});  // default: info panel small at bottom
 
     if (s.contains("volume")) {
-        int vol = s.value("volume").toInt();
-        m_volumeSlider->setValue(vol);
-        m_gst->setVolume(vol);
+        double min = s.value("volume/min", 0.0).toDouble();
+        double max = s.value("volume/max", 100.0).toDouble();
+        if (min > max) std::swap(min, max);
+        double raw = qBound(min, s.value("volume").toDouble(), max);
+        double display = (max - min) > 0.0001
+                             ? qBound(0.0, (raw - min) / (max - min) * 100.0, 100.0)
+                             : 0.0;
+
+        m_settingVolumeProgrammatically = true;
+        m_volumeSlider->setValue(displayPercentToSlider(display));
+        m_settingVolumeProgrammatically = false;
+        m_gst->setVolume(raw);
     }
 }
 
@@ -1128,4 +1195,33 @@ void MainWindow::onCoverReady(int albumId, const QImage &image)
 void MainWindow::onSettingsClicked()
 {
     m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
+}
+void MainWindow::onVolumeChanged(int value)
+{
+    if (m_settingVolumeProgrammatically) return;
+    m_gst->setVolume(displayToRawVolume(sliderToDisplayPercent(value)));
+}
+void MainWindow::pollExternalVolume()
+{
+    if (m_volumeSliderBeingDragged) return;
+
+    double raw = m_gst->volume();
+    int sliderVal = displayPercentToSlider(rawToDisplayVolume(raw));
+    bool changed = qAbs(sliderVal - m_volumeSlider->value()) >= 2;  // ignore float jitter
+
+    if (changed) {
+        m_settingVolumeProgrammatically = true;
+        m_volumeSlider->setValue(sliderVal);
+        m_settingVolumeProgrammatically = false;
+
+        m_lastExternalVolumeActivity.restart();
+        if (!m_volumeSyncBursting) {
+            m_volumeSyncBursting = true;
+            m_volumeSyncTimer->setInterval(kVolumeSyncBurstMs);
+        }
+    } else if (m_volumeSyncBursting &&
+               m_lastExternalVolumeActivity.elapsed() > kVolumeSyncBurstWindowMs) {
+        m_volumeSyncBursting = false;
+        m_volumeSyncTimer->setInterval(kVolumeSyncIdleMs);
+    }
 }

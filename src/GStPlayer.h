@@ -30,7 +30,8 @@ public:
     void play();
     void pause();
     void seek(qint64 ms);
-    void setVolume(int percent);   // 0–100
+    void setVolume(double percent);   // 0–100, supports decimals
+    double volume() const;            // current actual volume, 0–100
     void setSpectrumRate(int hz);
 
     // State queries

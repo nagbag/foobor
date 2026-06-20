@@ -29,6 +29,7 @@
 #include <QCloseEvent>
 #include <QSplitter>
 #include <QMap>
+#include <QElapsedTimer>
 
 class MainWindow : public QMainWindow
 {
@@ -91,6 +92,8 @@ private:
 
     void saveLayout();
     void restoreLayout();
+    void applyVolumeRange();
+    void pollExternalVolume();
     void closeEvent(QCloseEvent *event) override;
 
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -131,6 +134,11 @@ private:
     QSlider     *m_seekBar;
     QSlider     *m_volumeSlider;
     QLabel      *m_timeLabel;
+    QTimer *m_volumeSyncTimer = nullptr;
+    QElapsedTimer  m_lastExternalVolumeActivity;
+    bool           m_volumeSyncBursting = false;
+    bool    m_volumeSliderBeingDragged = false;
+    bool    m_settingVolumeProgrammatically = false;
 
     // Panels
     ArtWidget   *m_nowPlayingArt;
