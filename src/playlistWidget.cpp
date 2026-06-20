@@ -15,10 +15,13 @@
 #include <QPainter>
 #include <QScrollBar>
 #include <algorithm>
+#include <QDrag>
+#include <QDataStream>
 
 
 // Mime type we accept from the album grid
 static const char *kAlbumMime = "application/x-albumid";
+static const char *kInternalMime = "application/x-playlist-rows";
 
 PlaylistWidget::PlaylistWidget(QWidget *parent)
     : QTreeWidget(parent)
@@ -33,7 +36,8 @@ PlaylistWidget::PlaylistWidget(QWidget *parent)
     // Accept drops from external sources (album buttons).
     // We handle all drop logic ourselves, so disable Qt's built-in DnD.
     setAcceptDrops(true);
-    setDragDropMode(QAbstractItemView::DropOnly);
+    setDragEnabled(true);
+    setDragDropMode(QAbstractItemView::DragDrop);
     setDropIndicatorShown(false); // we draw our own
 
     connect(this, &QTreeWidget::itemDoubleClicked,
@@ -315,7 +319,7 @@ void PlaylistWidget::saveHeaderState()
 
 void PlaylistWidget::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (event->mimeData()->hasFormat(kAlbumMime)) {
+    if (event->mimeData()->hasFormat(kAlbumMime) || event->mimeData()->hasFormat(kInternalMime)) {
         event->acceptProposedAction();
         m_dropIndicatorIndex = dropTrackIndex(event->pos());
         viewport()->update();
@@ -326,7 +330,7 @@ void PlaylistWidget::dragEnterEvent(QDragEnterEvent *event)
 
 void PlaylistWidget::dragMoveEvent(QDragMoveEvent *event)
 {
-    if (event->mimeData()->hasFormat(kAlbumMime)) {
+    if (event->mimeData()->hasFormat(kAlbumMime) || event->mimeData()->hasFormat(kInternalMime)) {
         event->acceptProposedAction();
         int idx = dropTrackIndex(event->pos());
         if (idx != m_dropIndicatorIndex) {
@@ -347,6 +351,22 @@ void PlaylistWidget::dragLeaveEvent(QDragLeaveEvent *event)
 
 void PlaylistWidget::dropEvent(QDropEvent *event)
 {
+    if (event->mimeData()->hasFormat(kInternalMime)) {
+        m_dropIndicatorIndex = -1;
+        viewport()->update();
+
+        QByteArray data = event->mimeData()->data(kInternalMime);
+        QDataStream stream(data);
+        QList<int> indices;
+        stream >> indices;
+
+        int trackIdx = dropTrackIndex(event->pos());
+        event->acceptProposedAction();
+
+        moveEntries(indices, trackIdx);
+        return;
+    }
+
     if (!event->mimeData()->hasFormat(kAlbumMime)) {
         QTreeWidget::dropEvent(event);
         return;
@@ -407,7 +427,66 @@ int PlaylistWidget::dropTrackIndex(const QPoint &pos) const
         return trackIdx + 1;
     return trackIdx;
 }
+// ---------------------------------------------------------------------------
+// Internal reorder — drag rows to a new position within the playlist
+// ---------------------------------------------------------------------------
+void PlaylistWidget::startDrag(Qt::DropActions /*supportedActions*/)
+{
+    QList<int> indices;
+    for (QTreeWidgetItem *item : selectedItems()) {
+        auto it = m_itemToEntry.constFind(item);
+        if (it != m_itemToEntry.constEnd())
+            indices << it.value();
+    }
+    if (indices.isEmpty()) return;
+    std::sort(indices.begin(), indices.end());
 
+    QByteArray data;
+    QDataStream stream(&data, QIODevice::WriteOnly);
+    stream << indices;
+
+    auto *mime = new QMimeData;
+    mime->setData(kInternalMime, data);
+
+    auto *drag = new QDrag(this);
+    drag->setMimeData(mime);
+    drag->exec(Qt::MoveAction);
+}
+
+// Moves the entries at `indices` (any order, possibly non-contiguous) so they
+// land as one contiguous block starting at the position `targetIdx` pointed
+// to before removal.
+void PlaylistWidget::moveEntries(QList<int> indices, int targetIdx)
+{
+    if (indices.isEmpty()) return;
+    std::sort(indices.begin(), indices.end());
+
+    QList<PlaylistEntry> moving;
+    for (int idx : indices)
+        moving << m_entries[idx];
+
+    // Account for the fact that removing earlier items shifts targetIdx left
+    int adjustedTarget = targetIdx;
+    for (int idx : indices)
+        if (idx < targetIdx) --adjustedTarget;
+
+    for (int i = indices.size() - 1; i >= 0; --i)
+        m_entries.removeAt(indices[i]);
+
+    adjustedTarget = qBound(0, adjustedTarget, m_entries.size());
+
+    for (int i = moving.size() - 1; i >= 0; --i)
+        m_entries.insert(adjustedTarget, moving[i]);
+
+    rebuild();
+    emit entriesChanged();
+
+    // Re-select the moved block at its new location
+    clearSelection();
+    for (auto it = m_itemToEntry.constBegin(); it != m_itemToEntry.constEnd(); ++it)
+        if (it.value() >= adjustedTarget && it.value() < adjustedTarget + moving.size())
+            it.key()->setSelected(true);
+}
 // ---------------------------------------------------------------------------
 // Custom drop-indicator line drawn over the viewport
 void PlaylistWidget::paintEvent(QPaintEvent *event)

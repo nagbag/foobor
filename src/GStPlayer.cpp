@@ -112,10 +112,15 @@ void GstPlayer::teardownPipeline()
 // ---------------------------------------------------------------------------
 void GstPlayer::setPlaylist(const QStringList &paths)
 {
-    int prev = m_currentIndex;
+    QString currentPath;
+    if (m_currentIndex >= 0 && m_currentIndex < m_playlist.size())
+        currentPath = m_playlist[m_currentIndex];
+
     m_playlist = paths;
-    // Preserve current index if it's still valid
-    m_currentIndex = (prev >= 0 && prev < paths.size()) ? prev : -1;
+
+    // Re-anchor to the same file, not the same array slot — slots shift
+    // when the playlist is reordered (e.g. dragging the playing track).
+    m_currentIndex = currentPath.isEmpty() ? -1 : paths.indexOf(currentPath);
     m_nextIndex = -1;
 }
 

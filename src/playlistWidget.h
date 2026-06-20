@@ -70,6 +70,7 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent *event) override;
     void dropEvent(QDropEvent          *event) override;
     void paintEvent(QPaintEvent        *event) override;
+    void startDrag(Qt::DropActions supportedActions) override;
 
 private:
     void rebuild();
@@ -80,6 +81,7 @@ private:
     // Returns the track-entry index where a drop at viewport position `pos`
     // should insert. 0 = before first track, m_entries.size() = after last.
     int dropTrackIndex(const QPoint &pos) const;
+    void moveEntries(QList<int> indices, int targetIdx);
 
     QList<PlaylistEntry>         m_entries;
     QHash<QTreeWidgetItem*, int> m_itemToEntry;

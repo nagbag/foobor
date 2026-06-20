@@ -44,15 +44,17 @@ A foobar2000-like music player for Linux.
 	- [ ] Delete entries
 	- [ ] Select change in volume
 - [ ] Playlist
-	- [ ] Draggable selection
-	- [ ] Remove songs
+	* [x] Draggable selection
+	* [x] Remove songs
 	- [ ] View and change tags
 	- [ ] Custom grouping
+	- [ ] Right-click -> copy (path, name, artist, album artist)
 - [ ] Volume is too loud
 - [ ] Album art load times
 - [ ] Browser is weird (views other than albumartist don't always work)
 
 ### Short-Term
+- [ ] Change album sort order incoming tracks
 - [ ] replaygain
 - [ ] Spectrum and background animation toggle
 - [ ] Settings should be accessible from representative panels (like playlist)

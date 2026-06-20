@@ -148,9 +148,9 @@ MainWindow::MainWindow(QWidget *parent)
                     int prev = m_currentPlaylistRow - 1;
                     if (prev >= 0) playTrack(paths[prev]);
                 } else if (id == "vol_up") {
-                    m_volumeSlider->setValue(qMin(100, m_volumeSlider->value() + 5));
+                    m_volumeSlider->setValue(qMin(100, m_volumeSlider->value() + 1));
                 } else if (id == "vol_down") {
-                    m_volumeSlider->setValue(qMax(0, m_volumeSlider->value() - 5));
+                    m_volumeSlider->setValue(qMax(0, m_volumeSlider->value() - 1));
                 } else if (id == "seek_fwd") {
                     m_gst->seek(qMin((qint64)m_seekBar->maximum(),
                                      (qint64)m_seekBar->value() + 5000));
