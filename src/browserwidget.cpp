@@ -73,8 +73,9 @@ BrowserWidget::BrowserWidget(QWidget *parent)
     connect(header(), &QHeaderView::sectionMoved,   this, &BrowserWidget::saveHeaderState);
     connect(header(), &QHeaderView::sectionResized, this, &BrowserWidget::saveHeaderState);
 
-    connect(this, &QTreeWidget::itemClicked,
-            this, &BrowserWidget::onItemClicked);
+
+    connect(this, &QTreeWidget::currentItemChanged,
+            this, &BrowserWidget::onCurrentItemChanged);
 
     setStyleSheet(
         "QTreeWidget {"
@@ -279,20 +280,22 @@ void BrowserWidget::addSummaryRows()
 }
 
 // ---------------------------------------------------------------------------
-// Item click
+// Current item changed — fires for mouse clicks, arrow-key navigation, and
+// Qt's built-in type-ahead search, so keyboard jumps now behave the same
+// as a click instead of just moving the highlight.
 // ---------------------------------------------------------------------------
-void BrowserWidget::onItemClicked(QTreeWidgetItem *item, int /*column*/)
+void BrowserWidget::onCurrentItemChanged(QTreeWidgetItem *current, QTreeWidgetItem * /*previous*/)
 {
-    if (!item) return;
+    if (!current) return;   // e.g. fires with nullptr during clear() in rebuild()
 
-    int summaryId = item->data(0, kRoleSummaryId).toInt();
+    int summaryId = current->data(0, kRoleSummaryId).toInt();
     if (summaryId >= 0) {
         // Summary row.
         emit selectionChanged({}, summaryId);
         return;
     }
 
-    QStringList vals = item->data(0, kRoleFieldValues).toStringList();
+    QStringList vals = current->data(0, kRoleFieldValues).toStringList();
     QMap<Field, QString> fieldValues;
     for (int i = 0; i < qMin(vals.size(), m_activeFields.size()); ++i)
         fieldValues[m_activeFields[i]] = vals[i];

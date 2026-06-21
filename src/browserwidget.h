@@ -66,7 +66,7 @@ signals:
     void fieldsChanged();
 
 private slots:
-    void onItemClicked(QTreeWidgetItem *item, int column);
+    void onCurrentItemChanged(QTreeWidgetItem *current, QTreeWidgetItem *previous);
     void saveHeaderState();
 
 private:
