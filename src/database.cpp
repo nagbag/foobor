@@ -214,8 +214,22 @@ int Database::upsertAlbum(int artistId, const QString &title, int year,
     find.addBindValue(artistId);
     find.addBindValue(title);
     find.exec();
-    if (find.next())
-        return find.value(0).toInt();
+    if (find.next()) {
+        int existingId = find.value(0).toInt();
+
+        // Album row already existed — RG tags may have been added/changed
+        // since this album was first scanned, so refresh just those fields.
+        QSqlQuery update(m_db);
+        update.prepare("UPDATE albums SET rg_album_gain = ?, rg_album_peak = ?, "
+                       "has_rg_album_gain = ? WHERE id = ?");
+        update.addBindValue(rgAlbumGain);
+        update.addBindValue(rgAlbumPeak);
+        update.addBindValue(hasRgAlbumGain ? 1 : 0);
+        update.addBindValue(existingId);
+        update.exec();
+
+        return existingId;
+    }
 
     QSqlQuery ins(m_db);
     ins.prepare("INSERT INTO albums (artist_id, title, year, genre, art_path, "
