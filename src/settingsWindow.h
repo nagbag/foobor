@@ -136,6 +136,8 @@ private:
 
     QCheckBox *m_showStatusBarCheck = nullptr;
 
+    QComboBox *m_browserEnterActionCombo = nullptr;
+
     QComboBox *m_rgModeCombo         = nullptr;
     QSlider   *m_rgPreampWithRG      = nullptr;
     QLabel    *m_rgPreampWithRGLabel = nullptr;

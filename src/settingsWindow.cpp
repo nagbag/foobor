@@ -930,9 +930,33 @@ void SettingsWindow::buildLibraryPage()
     });
 
     vbox->addWidget(statusBarGroup);
+
+    auto *keyNavGroup = new QGroupBox("Keyboard navigation");
+    auto *keyNavVbox  = new QVBoxLayout(keyNavGroup);
+
+    keyNavVbox->addWidget(new QLabel("Pressing Enter on a focused album:"));
+
+    m_browserEnterActionCombo = new QComboBox;
+    m_browserEnterActionCombo->addItem("Load && play (like double-click)", "playAndLoad");
+    m_browserEnterActionCombo->addItem("Load only (like single-click)",    "loadOnly");
+    m_browserEnterActionCombo->addItem("Append to playlist",               "append");
+    keyNavVbox->addWidget(m_browserEnterActionCombo);
+
+    QSettings kns("MusicPlayer", "musicplayer");
+    QString savedAction = kns.value("browser/enterAction", "playAndLoad").toString();
+    int actionIdx = m_browserEnterActionCombo->findData(savedAction);
+    m_browserEnterActionCombo->setCurrentIndex(actionIdx >= 0 ? actionIdx : 0);
+
+    auto *keyNavSaveBtn = new QPushButton("Save keyboard navigation setting");
+    keyNavVbox->addWidget(keyNavSaveBtn);
+    connect(keyNavSaveBtn, &QPushButton::clicked, this, [this]{
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("browser/enterAction", m_browserEnterActionCombo->currentData().toString());
+    });
+
+    vbox->addWidget(keyNavGroup);
     vbox->addStretch();
     m_stack->addWidget(page);
-
     // ── Connections ──────────────────────────────────────────────────────────
     connect(chooseFolderBtn, &QPushButton::clicked, this, [this]{
         QString dir = QFileDialog::getExistingDirectory(

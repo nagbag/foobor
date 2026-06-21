@@ -82,6 +82,7 @@ protected:
     void dropEvent(QDropEvent          *event) override;
     void paintEvent(QPaintEvent        *event) override;
     void startDrag(Qt::DropActions supportedActions) override;
+    void keyPressEvent(QKeyEvent *event) override;
 
 private:
     void rebuild();

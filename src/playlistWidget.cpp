@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <QDrag>
 #include <QDataStream>
+#include <QKeyEvent>
 
 
 // Mime type we accept from the album grid
@@ -172,6 +173,21 @@ void PlaylistWidget::setCurrentRow(int gstIndex)
             return;
         }
     }
+}
+
+void PlaylistWidget::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+        QTreeWidgetItem *item = currentItem();
+        if (item) {
+            auto it = m_itemToEntry.constFind(item);
+            if (it != m_itemToEntry.constEnd()) {
+                emit trackDoubleClicked(m_entries[it.value()].filePath, it.value());
+                return;
+            }
+        }
+    }
+    QTreeWidget::keyPressEvent(event);
 }
 
 // Returns {selectedTrackCount, totalDurationMs} for the current selection.

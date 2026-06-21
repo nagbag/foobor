@@ -171,10 +171,17 @@ private:
     QMap<int, QList<Album>> m_albumVariants;    // primaryId → all variants
     QMap<int, int>          m_selectedVariant;  // primaryId → active variantId
 
+    QList<QPushButton*> m_albumButtonOrder;   // row-major creation order, for arrow-key nav + tab order
+    QString             m_albumTypeaheadBuffer;
+    QElapsedTimer       m_albumTypeaheadTimer;
+
     GlobalShortcutManager *m_shortcutManager = nullptr;
 
     void updateReplayGain();
     bool playlistIsSingleAlbum() const;
+
+    void performAlbumEnterAction(QPushButton *btn);
+    void updateAlbumTabOrder();
 
     void setupStatusBar();
     void updatePlaybackStateLabel(bool playing);

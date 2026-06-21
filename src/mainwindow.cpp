@@ -40,6 +40,7 @@
 #include <QMenu>
 #include <QAction>
 #include <QStatusBar>
+#include <QKeyEvent>
 
 // test commit
 
@@ -96,6 +97,8 @@ static QString formatMs(qint64 ms)
 
     return QString("%1:%2").arg(mins).arg(secs, 2, 10, QChar('0'));
 }
+
+static constexpr int kAlbumGridCols = 4;   // shared between loadAlbumCovers() and arrow-key nav
 
 // ---------------------------------------------------------------------------
 MainWindow::MainWindow(QWidget *parent)
@@ -570,13 +573,13 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
         delete item;
     }
     m_albumButtons.clear();
+    m_albumButtonOrder.clear();
     m_albumYearLabels.clear();
     m_albumTitleLabels.clear();
     m_albumVariants.clear();
     m_selectedVariant.clear();
     m_selectedAlbumId = -1;
 
-    const int cols = 4;
     int row = 0, col = 0;
     QList<QPair<int, QString>> toLoad;
 
@@ -602,6 +605,7 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
         QObject::connect(artButton, &QPushButton::clicked,
                          this, &MainWindow::onAlbumClicked);
         m_albumButtons[primary.id] = artButton;
+        m_albumButtonOrder << artButton;
 
         if (!primary.artPath.isEmpty())
             toLoad.append({primary.id, primary.artPath});
@@ -636,7 +640,7 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
         }
 
         static_cast<QGridLayout*>(m_albumGridLayout)->addWidget(cell, row, col);
-        if (++col >= cols) { col = 0; ++row; }
+        if (++col >= kAlbumGridCols) { col = 0; ++row; }
     }
 
     if (!toLoad.isEmpty()) {
@@ -644,8 +648,9 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
             m_coverLoader->loadCovers(toLoad);
         });
     }
-}
 
+    updateAlbumTabOrder();
+}
 // ---------------------------------------------------------------------------
 // Helper: highlight the selected album button and clear the previous one.
 void MainWindow::selectAlbumButton(int albumId)
@@ -661,6 +666,55 @@ void MainWindow::selectAlbumButton(int albumId)
     if (it != m_albumButtons.end())
         it.value()->setStyleSheet(
             "QPushButton { border: 2px solid rgba(255,255,255,0.75); border-radius: 4px; }");
+}
+
+// ---------------------------------------------------------------------------
+// Keeps Tab/Shift+Tab moving Browser → album grid (row-major) → Playlist.
+// Rebuilt every time the grid repopulates, since buttons are recreated.
+void MainWindow::updateAlbumTabOrder()
+{
+    QWidget *prev = m_browserWidget;
+    for (QPushButton *btn : m_albumButtonOrder) {
+        setTabOrder(prev, btn);
+        prev = btn;
+    }
+    setTabOrder(prev, m_playlistView);
+}
+
+// ---------------------------------------------------------------------------
+// Enter-key dispatch for a focused album button. Mirrors click/double-click
+// behaviour but configurable via Settings → Library → Keyboard navigation.
+void MainWindow::performAlbumEnterAction(QPushButton *btn)
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    QString action = s.value("browser/enterAction", "playAndLoad").toString();
+
+    if (action == "playAndLoad") {
+        onAlbumDoubleClicked(btn);   // takes the button directly, doesn't rely on sender()
+        return;
+    }
+
+    int primaryId = btn->property("albumId").toInt();
+    selectAlbumButton(primaryId);
+    int activeId = m_selectedVariant.value(primaryId, primaryId);
+    QList<PlaylistEntry> entries = albumEntries(activeId);
+
+    if (action == "append") {
+        m_playlistView->insertEntries(entries, -1);   // -1 = append at end
+        m_gst->setPlaylist(m_playlistView->filePaths());
+        startTagLoading();
+        return;
+    }
+
+    // "loadOnly" — same as a single click: load into the playlist, don't play.
+    m_playlistView->setEntries(entries);
+    m_gst->setPlaylist(m_playlistView->filePaths());
+    startTagLoading();
+
+    if (m_artistInfoWidget->isVisible()) {
+        int year = m_db->albumById(activeId).year;
+        m_artistInfoWidget->filterToYear(year);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1109,6 +1163,64 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     QPushButton *btn = qobject_cast<QPushButton *>(watched);
     if (btn && btn->property("albumId").isValid()) {
         const int albumId = btn->property("albumId").toInt();
+
+        if (event->type() == QEvent::KeyPress) {
+            auto *ke = static_cast<QKeyEvent*>(event);
+            int idx = m_albumButtonOrder.indexOf(btn);
+            if (idx < 0) return false;
+
+            auto focusButton = [this](QPushButton *target) {
+                target->setFocus(Qt::OtherFocusReason);
+                m_albumScroll->ensureWidgetVisible(target);
+            };
+
+            switch (ke->key()) {
+            case Qt::Key_Left:
+                if (idx % kAlbumGridCols > 0)
+                    focusButton(m_albumButtonOrder[idx - 1]);
+                return true;
+            case Qt::Key_Right:
+                if (idx % kAlbumGridCols < kAlbumGridCols - 1 && idx + 1 < m_albumButtonOrder.size())
+                    focusButton(m_albumButtonOrder[idx + 1]);
+                return true;
+            case Qt::Key_Up:
+                if (idx - kAlbumGridCols >= 0)
+                    focusButton(m_albumButtonOrder[idx - kAlbumGridCols]);
+                return true;
+            case Qt::Key_Down:
+                if (idx + kAlbumGridCols < m_albumButtonOrder.size())
+                    focusButton(m_albumButtonOrder[idx + kAlbumGridCols]);
+                return true;
+            case Qt::Key_Return:
+            case Qt::Key_Enter:
+                performAlbumEnterAction(btn);
+                return true;
+            default: {
+                QString text = ke->text();
+                if (text.isEmpty() || !text.at(0).isPrint())
+                    return false;   // e.g. Tab — let it fall through to normal focus traversal
+
+                if (m_albumTypeaheadTimer.isValid() && m_albumTypeaheadTimer.elapsed() < 1000)
+                    m_albumTypeaheadBuffer += text;
+                else
+                    m_albumTypeaheadBuffer = text;
+                m_albumTypeaheadTimer.restart();
+
+                QString needle = m_albumTypeaheadBuffer.toLower();
+                for (int offset = 1; offset <= m_albumButtonOrder.size(); ++offset) {
+                    int cand = (idx + offset) % m_albumButtonOrder.size();
+                    int candId = m_albumButtonOrder[cand]->property("albumId").toInt();
+                    auto labelIt = m_albumTitleLabels.find(candId);
+                    if (labelIt != m_albumTitleLabels.end() &&
+                        labelIt.value()->text().toLower().startsWith(needle)) {
+                        focusButton(m_albumButtonOrder[cand]);
+                        break;
+                    }
+                }
+                return true;
+            }
+            }
+        }
 
         if (event->type() == QEvent::MouseButtonPress) {
             QMouseEvent *me = static_cast<QMouseEvent*>(event);
