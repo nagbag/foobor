@@ -155,6 +155,14 @@ void SpectrumWidget::onSpectrumReady(QVector<float> left, QVector<float> right)
 
 void SpectrumWidget::decay()
 {
+    // Re-checked fresh on every tick rather than relying on the timer being
+    // externally stopped/started — mirrors BalatroBgWidget's shouldRender()
+    // pattern. This makes the widget self-healing: if a window-manager
+    // virtual desktop switch leaves things in a state where no Expose event
+    // ever arrives to wake it back up, the very next tick catches it instead
+    // of staying stuck until a minimize/restore forces a real show/hide cycle.
+    if (!shouldAnimate()) return;
+
     bool changed = false;
     for (int i = 0; i < m_bandCount; ++i) {
         // Frequency-scaled decay: bass (i=0) decays faster, treble (i=max) decays at base rate
@@ -260,11 +268,11 @@ bool SpectrumWidget::shouldAnimate() const
 
 void SpectrumWidget::updateTimerState()
 {
-    bool should = shouldAnimate();
-    if (should && !m_decayTimer.isActive())
+    // No longer stops the timer outright — see the comment in decay().
+    // The timer just needs to be running; decay() decides per-tick whether
+    // there's actually anything to do.
+    if (!m_decayTimer.isActive())
         m_decayTimer.start();
-    else if (!should && m_decayTimer.isActive())
-        m_decayTimer.stop();
 }
 
 void SpectrumWidget::setAnimationsEnabled(bool enabled)
