@@ -56,6 +56,8 @@ void GstPlayer::buildPipeline()
     m_rgVolume = gst_element_factory_make("volume", "rg_volume");
     GstElement *tee       = gst_element_factory_make("tee",            "tee");
     GstElement *queue1    = gst_element_factory_make("queue",          "q_audio");
+    GstElement *mainConvert  = gst_element_factory_make("audioconvert",  "main_conv");
+    GstElement *mainResample = gst_element_factory_make("audioresample", "main_resamp");
     GstElement *audioSink = gst_element_factory_make("autoaudiosink",  "audio_out");
     GstElement *queue2    = gst_element_factory_make("queue",          "q_spectrum");
 
@@ -70,7 +72,8 @@ void GstPlayer::buildPipeline()
 
     GstElement *bin = gst_bin_new("audio_bin");
     gst_bin_add_many(GST_BIN(bin),
-                     m_rgVolume, tee, queue1, audioSink, queue2, convert, resample, m_split, m_appsink, nullptr);
+                     m_rgVolume, tee, queue1, mainConvert, mainResample, audioSink,
+                     queue2, convert, resample, m_split, m_appsink, nullptr);
 
     // rg_volume → tee: ReplayGain is applied once, right here, before the
     // signal splits — so the real audio output and the spectrum tap below
@@ -79,9 +82,20 @@ void GstPlayer::buildPipeline()
     // user volume slider) so the two stay independently controllable.
     gst_element_link(m_rgVolume, tee);
 
-    // tee → queue1 → autoaudiosink
-    gst_element_link(tee,    queue1);
-    gst_element_link(queue1, audioSink);
+    // tee → queue1 → audioconvert → audioresample → autoaudiosink
+    // The convert/resample pair is required here because setting a custom
+    // audio-sink on playbin disables playbin's own internal conversion
+    // chain — decoded audio is handed to this bin exactly as the decoder
+    // produced it, in whatever layout that file happened to come out in.
+    // Without this, some files (whose decoded PCM layout doesn't match
+    // what the real sink negotiates natively) silently stall pipeline
+    // preroll: state reports PLAYING (since set_state() is async and we
+    // don't block on it), but ASYNC_DONE/DURATION_CHANGED never arrives,
+    // so progress stays frozen and there's no audio, with no bus error.
+    gst_element_link(tee,         queue1);
+    gst_element_link(queue1,      mainConvert);
+    gst_element_link(mainConvert, mainResample);
+    gst_element_link(mainResample, audioSink);
 
     // tee → queue2 → audioconvert → audioresample → appsink
     gst_element_link(tee,     queue2);
@@ -310,6 +324,15 @@ gboolean GstPlayer::busCallback(GstBus *, GstMessage *msg, gpointer data)
         gchar  *dbg = nullptr;
         gst_message_parse_error(msg, &err, &dbg);
         qWarning() << "GStreamer error:" << err->message << dbg;
+        g_error_free(err);
+        g_free(dbg);
+        break;
+    }
+    case GST_MESSAGE_WARNING: {
+        GError *err = nullptr;
+        gchar  *dbg = nullptr;
+        gst_message_parse_warning(msg, &err, &dbg);
+        qWarning() << "GStreamer warning:" << err->message << dbg;
         g_error_free(err);
         g_free(dbg);
         break;
