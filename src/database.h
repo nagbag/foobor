@@ -19,6 +19,9 @@ struct Album {
     int year = 0;
     QString genre;
     QString artPath;
+    double rgAlbumGain = 0.0;
+    double rgAlbumPeak = 0.0;
+    bool   hasRgAlbumGain = false;
 };
 
 struct Track {
@@ -32,6 +35,9 @@ struct Track {
     QString filePath;
     qint64 fileMtime = 0;
     int playCount = 0;
+    double rgTrackGain = 0.0;
+    double rgTrackPeak = 0.0;
+    bool   hasRgTrackGain = false;
 };
 
 class Database
@@ -46,7 +52,8 @@ public:
     // Upsert operations (insert or update)
     int upsertArtist(const QString &name);
     int upsertAlbum(int artistId, const QString &title, int year,
-                    const QString &genre, const QString &artPath);
+                    const QString &genre, const QString &artPath,
+                    double rgAlbumGain, double rgAlbumPeak, bool hasRgAlbumGain);
     int upsertTrack(const Track &track);
 
     // Check if a file needs re-scanning (mtime changed)

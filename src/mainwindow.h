@@ -172,4 +172,7 @@ private:
     QMap<int, int>          m_selectedVariant;  // primaryId → active variantId
 
     GlobalShortcutManager *m_shortcutManager = nullptr;
+
+    void updateReplayGain();
+    bool playlistIsSingleAlbum() const;
 };

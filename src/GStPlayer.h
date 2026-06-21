@@ -33,6 +33,7 @@ public:
     void setVolume(double percent);   // 0–100, supports decimals
     double volume() const;            // current actual volume, 0–100
     void setSpectrumRate(int hz);
+    void setReplayGainFactor(double linearFactor);   // 1.0 = unity gain
 
     // State queries
     bool isPlaying() const;
@@ -52,6 +53,10 @@ private:
     void buildPipeline();
     void teardownPipeline();
     void loadCurrent();
+
+    void   applyVolume();
+    double m_userVolumePercent = 70.0;
+    double m_rgFactor = 1.0;
 
     // GStreamer bus / callbacks (static, bridged to instance)
     static gboolean  busCallback(GstBus *bus, GstMessage *msg, gpointer data);

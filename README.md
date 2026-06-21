@@ -56,7 +56,8 @@ A foobar2000-like music player for Linux.
 
 ### Short-Term
 - [ ] Change album sort order incoming tracks
-- [ ] replaygain
+* [x] replaygain
+	* [ ] Spectrum should also have replaygain to keep even
 * [x] Spectrum and background animation toggle
 - [ ] Settings should be accessible from representative panels (like playlist)
 - [ ] Albums context menu where user can select (Studio Albums, EPs, Singles, Demos)

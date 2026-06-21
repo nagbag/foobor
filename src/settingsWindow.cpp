@@ -859,6 +859,59 @@ void SettingsWindow::buildLibraryPage()
     });
 
     vbox->addWidget(volGroup);
+
+    auto *rgGroup = new QGroupBox("ReplayGain");
+    auto *rgForm  = new QFormLayout(rgGroup);
+
+    m_rgModeCombo = new QComboBox;
+    m_rgModeCombo->addItem("None",           "none");
+    m_rgModeCombo->addItem("Album",          "album");
+    m_rgModeCombo->addItem("Track",          "track");
+    m_rgModeCombo->addItem("Playlist Order", "playlist");
+    rgForm->addRow("Source mode:", m_rgModeCombo);
+
+    auto *withRgRow = new QHBoxLayout;
+    m_rgPreampWithRG = new QSlider(Qt::Horizontal);
+    m_rgPreampWithRG->setRange(-150, 150);   // tenths of a dB
+    m_rgPreampWithRGLabel = new QLabel("0.0 dB");
+    m_rgPreampWithRGLabel->setFixedWidth(56);
+    connect(m_rgPreampWithRG, &QSlider::valueChanged, this, [this](int v){
+        m_rgPreampWithRGLabel->setText(QString::number(v / 10.0, 'f', 1) + " dB");
+    });
+    withRgRow->addWidget(m_rgPreampWithRG, 1);
+    withRgRow->addWidget(m_rgPreampWithRGLabel);
+    rgForm->addRow("Preamp (with RG info):", withRgRow);
+
+    auto *withoutRgRow = new QHBoxLayout;
+    m_rgPreampWithoutRG = new QSlider(Qt::Horizontal);
+    m_rgPreampWithoutRG->setRange(-150, 150);
+    m_rgPreampWithoutRGLabel = new QLabel("0.0 dB");
+    m_rgPreampWithoutRGLabel->setFixedWidth(56);
+    connect(m_rgPreampWithoutRG, &QSlider::valueChanged, this, [this](int v){
+        m_rgPreampWithoutRGLabel->setText(QString::number(v / 10.0, 'f', 1) + " dB");
+    });
+    withoutRgRow->addWidget(m_rgPreampWithoutRG, 1);
+    withoutRgRow->addWidget(m_rgPreampWithoutRGLabel);
+    rgForm->addRow("Preamp (without RG info):", withoutRgRow);
+
+    QSettings rgs("MusicPlayer", "musicplayer");
+    int modeIdx = m_rgModeCombo->findData(rgs.value("replaygain/mode", "none").toString());
+    m_rgModeCombo->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
+    m_rgPreampWithRG->setValue(qRound(rgs.value("replaygain/preampWithRG", 0.0).toDouble() * 10.0));
+    m_rgPreampWithoutRG->setValue(qRound(rgs.value("replaygain/preampWithoutRG", 0.0).toDouble() * 10.0));
+
+    auto *rgSaveBtn = new QPushButton("Save ReplayGain settings");
+    rgForm->addRow(rgSaveBtn);
+    connect(rgSaveBtn, &QPushButton::clicked, this, [this]{
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("replaygain/mode", m_rgModeCombo->currentData().toString());
+        s.setValue("replaygain/preampWithRG",    m_rgPreampWithRG->value() / 10.0);
+        s.setValue("replaygain/preampWithoutRG", m_rgPreampWithoutRG->value() / 10.0);
+        emit replayGainSettingsChanged();
+    });
+
+    vbox->addWidget(rgGroup);
+
     vbox->addStretch();
     m_stack->addWidget(page);
 

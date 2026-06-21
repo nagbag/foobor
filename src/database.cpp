@@ -52,6 +52,23 @@ void Database::clearAll()
     q.exec("DELETE FROM sqlite_sequence WHERE name IN "
            "('artists','albums','tracks','playlists','playlist_tracks')");
 }
+
+static void ensureColumn(QSqlDatabase &db, const QString &table,
+                         const QString &column, const QString &type)
+{
+    QSqlQuery pragma(db);
+    pragma.exec(QString("PRAGMA table_info(%1)").arg(table));
+    bool has = false;
+    while (pragma.next())
+        if (pragma.value(1).toString() == column) { has = true; break; }
+    if (!has) {
+        QSqlQuery alter(db);
+        alter.exec(QString("ALTER TABLE %1 ADD COLUMN %2 %3").arg(table, column, type));
+        if (alter.lastError().isValid())
+            qWarning() << "Failed to add" << column << "to" << table << ":" << alter.lastError().text();
+    }
+}
+
 void Database::createTables()
 {
     QSqlQuery q(m_db);
@@ -149,12 +166,20 @@ void Database::createTables()
             qWarning() << "Failed to add folder_creation_date:" << alter.lastError().text();
     }
 
+    ensureColumn(m_db, "tracks", "rg_track_gain",     "REAL");
+    ensureColumn(m_db, "tracks", "rg_track_peak",     "REAL");
+    ensureColumn(m_db, "tracks", "has_rg_track_gain", "INTEGER DEFAULT 0");
+    ensureColumn(m_db, "albums", "rg_album_gain",     "REAL");
+    ensureColumn(m_db, "albums", "rg_album_peak",     "REAL");
+    ensureColumn(m_db, "albums", "has_rg_album_gain", "INTEGER DEFAULT 0");
 
     // Indexes for common queries
     q.exec("CREATE INDEX IF NOT EXISTS idx_tracks_album  ON tracks(album_id)");
     q.exec("CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist_id)");
     q.exec("CREATE INDEX IF NOT EXISTS idx_albums_artist ON albums(artist_id)");
 }
+
+
 
 int Database::upsertArtist(const QString &name)
 {
@@ -181,7 +206,8 @@ int Database::upsertArtist(const QString &name)
 }
 
 int Database::upsertAlbum(int artistId, const QString &title, int year,
-                          const QString &genre, const QString &artPath)
+                          const QString &genre, const QString &artPath,
+                          double rgAlbumGain, double rgAlbumPeak, bool hasRgAlbumGain)
 {
     QSqlQuery find(m_db);
     find.prepare("SELECT id FROM albums WHERE artist_id = ? AND title = ?");
@@ -192,13 +218,17 @@ int Database::upsertAlbum(int artistId, const QString &title, int year,
         return find.value(0).toInt();
 
     QSqlQuery ins(m_db);
-    ins.prepare("INSERT INTO albums (artist_id, title, year, genre, art_path) "
-                "VALUES (?, ?, ?, ?, ?)");
+    ins.prepare("INSERT INTO albums (artist_id, title, year, genre, art_path, "
+                "rg_album_gain, rg_album_peak, has_rg_album_gain) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
     ins.addBindValue(artistId);
     ins.addBindValue(title);
     ins.addBindValue(year);
     ins.addBindValue(genre);
     ins.addBindValue(artPath);
+    ins.addBindValue(rgAlbumGain);
+    ins.addBindValue(rgAlbumPeak);
+    ins.addBindValue(hasRgAlbumGain ? 1 : 0);
     ins.exec();
     return ins.lastInsertId().toInt();
 }
@@ -209,16 +239,20 @@ int Database::upsertTrack(const Track &t)
     q.prepare(R"(
         INSERT INTO tracks
             (album_id, artist_id, title, track_number, disc_number,
-             duration_ms, file_path, file_mtime)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             duration_ms, file_path, file_mtime,
+             rg_track_gain, rg_track_peak, has_rg_track_gain)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(file_path) DO UPDATE SET
-            album_id     = excluded.album_id,
-            artist_id    = excluded.artist_id,
-            title        = excluded.title,
-            track_number = excluded.track_number,
-            disc_number  = excluded.disc_number,
-            duration_ms  = excluded.duration_ms,
-            file_mtime   = excluded.file_mtime
+            album_id          = excluded.album_id,
+            artist_id         = excluded.artist_id,
+            title             = excluded.title,
+            track_number      = excluded.track_number,
+            disc_number       = excluded.disc_number,
+            duration_ms       = excluded.duration_ms,
+            file_mtime        = excluded.file_mtime,
+            rg_track_gain     = excluded.rg_track_gain,
+            rg_track_peak     = excluded.rg_track_peak,
+            has_rg_track_gain = excluded.has_rg_track_gain
     )");
     q.addBindValue(t.albumId);
     q.addBindValue(t.artistId);
@@ -228,6 +262,9 @@ int Database::upsertTrack(const Track &t)
     q.addBindValue(t.durationMs);
     q.addBindValue(t.filePath);
     q.addBindValue(t.fileMtime);
+    q.addBindValue(t.rgTrackGain);
+    q.addBindValue(t.rgTrackPeak);
+    q.addBindValue(t.hasRgTrackGain ? 1 : 0);
     q.exec();
 
     if (q.lastError().isValid())
@@ -249,7 +286,6 @@ int Database::upsertTrack(const Track &t)
     }
 
     return trackId;
-
 }
 
 bool Database::trackNeedsUpdate(const QString &filePath, qint64 mtime)
@@ -334,7 +370,8 @@ QList<Track> Database::tracksByAlbum(int albumId)
     QList<Track> list;
     QSqlQuery q(m_db);
     q.prepare("SELECT id, artist_id, title, track_number, disc_number, "
-              "duration_ms, file_path, play_count FROM tracks "
+              "duration_ms, file_path, play_count, "
+              "rg_track_gain, rg_track_peak, has_rg_track_gain FROM tracks "
               "WHERE album_id = ? ORDER BY disc_number, track_number");
     q.addBindValue(albumId);
     q.exec();
@@ -349,6 +386,9 @@ QList<Track> Database::tracksByAlbum(int albumId)
         t.durationMs  = q.value(5).toInt();
         t.filePath    = q.value(6).toString();
         t.playCount   = q.value(7).toInt();
+        t.rgTrackGain    = q.value(8).toDouble();
+        t.rgTrackPeak    = q.value(9).toDouble();
+        t.hasRgTrackGain = q.value(10).toInt() != 0;
         list.append(t);
     }
     return list;
@@ -379,7 +419,8 @@ Album Database::albumById(int albumId)
 {
     Album a;
     QSqlQuery q(m_db);
-    q.prepare("SELECT id, artist_id, title, year, genre, art_path FROM albums WHERE id = ?");
+    q.prepare("SELECT id, artist_id, title, year, genre, art_path, "
+              "rg_album_gain, rg_album_peak, has_rg_album_gain FROM albums WHERE id = ?");
     q.addBindValue(albumId);
     q.exec();
     if (q.next()) {
@@ -389,6 +430,9 @@ Album Database::albumById(int albumId)
         a.year     = q.value(3).toInt();
         a.genre    = q.value(4).toString();
         a.artPath  = q.value(5).toString();
+        a.rgAlbumGain    = q.value(6).toDouble();
+        a.rgAlbumPeak    = q.value(7).toDouble();
+        a.hasRgAlbumGain = q.value(8).toInt() != 0;
     }
     return a;
 }

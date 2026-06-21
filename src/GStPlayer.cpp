@@ -178,19 +178,34 @@ void GstPlayer::seek(qint64 ms)
 
 void GstPlayer::setVolume(double percent)
 {
-    if (m_playbin) {
-        double linear = std::pow(percent / 100.0, 3.0);
-        g_object_set(m_playbin, "volume", linear, nullptr);
-    }
+    m_userVolumePercent = percent;
+    applyVolume();
 }
+
 double GstPlayer::volume() const
 {
     if (!m_playbin) return 0.0;
     double linear = 1.0;
     g_object_get(m_playbin, "volume", &linear, nullptr);
     if (linear < 0.0) linear = 0.0;
+    if (m_rgFactor > 0.0001) linear /= m_rgFactor;   // back out RG so the UI slider stays accurate
     return std::cbrt(linear) * 100.0;
 }
+
+void GstPlayer::setReplayGainFactor(double linearFactor)
+{
+    m_rgFactor = linearFactor;
+    applyVolume();
+}
+
+void GstPlayer::applyVolume()
+{
+    if (!m_playbin) return;
+    double linear = std::pow(m_userVolumePercent / 100.0, 3.0) * m_rgFactor;
+    g_object_set(m_playbin, "volume", linear, nullptr);
+}
+
+
 bool GstPlayer::isPlaying() const
 {
     if (!m_playbin) return false;

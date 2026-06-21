@@ -505,6 +505,9 @@ void MainWindow::setupUi()
     connect(m_settingsWindow, &SettingsWindow::volumeSettingsChanged,
             this, &MainWindow::applyVolumeRange);
 
+    connect(m_settingsWindow, &SettingsWindow::replayGainSettingsChanged,
+            this, &MainWindow::updateReplayGain);
+
     connect(m_settingsWindow, &SettingsWindow::playlistSettingsChanged,
             m_playlistView, &PlaylistWidget::applySettings);
 
@@ -649,6 +652,12 @@ QList<PlaylistEntry> MainWindow::albumEntries(int albumId)
         e.durationMs  = t.durationMs;
         e.year        = album.year;
         e.playCount   = t.playCount;
+        e.rgTrackGain    = t.rgTrackGain;
+        e.rgTrackPeak    = t.rgTrackPeak;
+        e.hasRgTrackGain = t.hasRgTrackGain;
+        e.rgAlbumGain    = album.rgAlbumGain;
+        e.rgAlbumPeak    = album.rgAlbumPeak;
+        e.hasRgAlbumGain = album.hasRgAlbumGain;
         entries << e;
     }
     return entries;
@@ -784,6 +793,7 @@ void MainWindow::onTrackChanged(int index)
     m_seekBar->setRange(0, 0);
     m_seekBar->setValue(0);
     m_timeLabel->setText("0:00 / 0:00");
+    updateReplayGain();
 
     const PlaylistEntry *e = m_playlistView->entryForItem(m_playlistView->currentItem());
     if (e) {
@@ -1245,4 +1255,59 @@ void MainWindow::pollExternalVolume()
         m_volumeSyncBursting = false;
         m_volumeSyncTimer->setInterval(kVolumeSyncIdleMs);
     }
+}
+// ---------------------------------------------------------------------------
+// ReplayGain
+// ---------------------------------------------------------------------------
+bool MainWindow::playlistIsSingleAlbum() const
+{
+    QList<PlaylistEntry> entries = m_playlistView->entries();
+    if (entries.isEmpty()) return false;
+    const QString album  = entries.first().album;
+    const QString artist = entries.first().artist;
+    for (const PlaylistEntry &e : entries)
+        if (e.album != album || e.artist != artist)
+            return false;
+    return true;
+}
+
+void MainWindow::updateReplayGain()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    QString mode = s.value("replaygain/mode", "none").toString();
+
+    if (mode == "none") {
+        m_gst->setReplayGainFactor(1.0);
+        return;
+    }
+
+    const PlaylistEntry *e = m_playlistView->entryForItem(m_playlistView->currentItem());
+    if (!e) {
+        qDebug() << "ReplayGain: no current entry, factor=1.0";
+        m_gst->setReplayGainFactor(1.0);
+        return;
+    }
+
+    if (mode == "playlist")
+        mode = playlistIsSingleAlbum() ? "album" : "track";
+
+    bool   hasGain = (mode == "album") ? e->hasRgAlbumGain : e->hasRgTrackGain;
+    double gainDb  = (mode == "album") ? e->rgAlbumGain    : e->rgTrackGain;
+
+    double preampDb = hasGain
+                          ? s.value("replaygain/preampWithRG", 0.0).toDouble()
+                          : s.value("replaygain/preampWithoutRG", 0.0).toDouble();
+
+    double totalDb = (hasGain ? gainDb : 0.0) + preampDb;
+    double factor  = qPow(10.0, totalDb / 20.0);
+
+    qDebug().nospace() << "ReplayGain: track=\"" << e->title << "\""
+                       << " mode=" << mode
+                       << " hasGain=" << hasGain
+                       << " gainDb=" << gainDb
+                       << " preampDb=" << preampDb
+                       << " totalDb=" << totalDb
+                       << " factor=" << factor;
+
+    m_gst->setReplayGainFactor(factor);
 }

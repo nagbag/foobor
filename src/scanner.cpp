@@ -138,6 +138,18 @@ static QString saveArtToCache(const QByteArray &data, const QString &albumArtist
 
     return path;
 }
+
+// Parses a ReplayGain tag value like "-6.50 dB" into a double.
+static bool parseReplayGainDb(const QString &raw, double &outDb)
+{
+    QString s = raw.trimmed();
+    s.remove("dB", Qt::CaseInsensitive);
+    bool ok = false;
+    double v = s.trimmed().toDouble(&ok);
+    if (ok) outDb = v;
+    return ok;
+}
+
 static QList<Database::BandMember> parseBandMembers(int artistId, const QString &raw)
 {
     QList<Database::BandMember> result;
@@ -235,12 +247,21 @@ void Scanner::processFile(const QString &filePath, int &added, int &updated)
     if (ref.audioProperties())
         durationMs = ref.audioProperties()->lengthInMilliseconds();
 
+    double rgTrackGain = 0.0, rgTrackPeak = 0.0;
+    bool hasRgTrackGain = parseReplayGainDb(getProp("REPLAYGAIN_TRACK_GAIN"), rgTrackGain);
+    parseReplayGainDb(getProp("REPLAYGAIN_TRACK_PEAK"), rgTrackPeak);
+
+    double rgAlbumGain = 0.0, rgAlbumPeak = 0.0;
+    bool hasRgAlbumGain = parseReplayGainDb(getProp("REPLAYGAIN_ALBUM_GAIN"), rgAlbumGain);
+    parseReplayGainDb(getProp("REPLAYGAIN_ALBUM_PEAK"), rgAlbumPeak);
+
     // Extract and cache album art
     QByteArray artData = extractArtData(filePath);
     QString artPath    = saveArtToCache(artData, albumArtist, albumTitle);
 
     int artistId = m_db->upsertArtist(albumArtist);
-    int albumId  = m_db->upsertAlbum(artistId, albumTitle, year, genre, artPath);
+    int albumId  = m_db->upsertAlbum(artistId, albumTitle, year, genre, artPath,
+                                    rgAlbumGain, rgAlbumPeak, hasRgAlbumGain);
 
     Track t;
     t.albumId     = albumId;
@@ -251,6 +272,9 @@ void Scanner::processFile(const QString &filePath, int &added, int &updated)
     t.durationMs  = durationMs;
     t.filePath    = filePath;
     t.fileMtime   = mtime;
+    t.rgTrackGain    = rgTrackGain;
+    t.rgTrackPeak    = rgTrackPeak;
+    t.hasRgTrackGain = hasRgTrackGain;
 
     bool isNew = m_db->trackNeedsUpdate(filePath, mtime);
     int trackId = m_db->upsertTrack(t);

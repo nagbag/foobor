@@ -19,6 +19,12 @@ struct PlaylistEntry {
     int     durationMs  = 0;
     int     year        = 0;
     int     playCount   = 0;
+    double rgTrackGain = 0.0;
+    double rgTrackPeak = 0.0;
+    bool   hasRgTrackGain = false;
+    double rgAlbumGain = 0.0;
+    double rgAlbumPeak = 0.0;
+    bool   hasRgAlbumGain = false;
 };
 
 struct ColumnDef {
@@ -41,6 +47,9 @@ public:
     void applySettings();
     QStringList filePaths() const;
     const PlaylistEntry *entryForItem(QTreeWidgetItem *item) const;
+
+    QList<PlaylistEntry> entries() const { return m_entries; }
+
     void setCurrentRow(int gstIndex);
 
 signals:

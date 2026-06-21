@@ -46,6 +46,7 @@ signals:
     void shortcutsChanged();
     void volumeSettingsChanged();
     void performanceSettingsChanged();
+    void replayGainSettingsChanged();
 
 private:
     void buildPlaylistPage();
@@ -129,4 +130,10 @@ private:
     QCheckBox *m_bgStopNotExposedCheck = nullptr;
     QCheckBox *m_spectrumStopMinimizedCheck = nullptr;
     QCheckBox *m_spectrumStopNotExposedCheck = nullptr;
+
+    QComboBox *m_rgModeCombo         = nullptr;
+    QSlider   *m_rgPreampWithRG      = nullptr;
+    QLabel    *m_rgPreampWithRGLabel = nullptr;
+    QSlider   *m_rgPreampWithoutRG      = nullptr;
+    QLabel    *m_rgPreampWithoutRGLabel = nullptr;
 };
