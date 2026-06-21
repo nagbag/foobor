@@ -53,6 +53,7 @@ void GstPlayer::buildPipeline()
     // We do this via playbin's audio-filter or audio-sink property.
     // The cleanest approach: set a custom audio sink that is a bin
     // containing a tee → autoaudiosink + appsink.
+    m_rgVolume = gst_element_factory_make("volume", "rg_volume");
     GstElement *tee       = gst_element_factory_make("tee",            "tee");
     GstElement *queue1    = gst_element_factory_make("queue",          "q_audio");
     GstElement *audioSink = gst_element_factory_make("autoaudiosink",  "audio_out");
@@ -69,7 +70,14 @@ void GstPlayer::buildPipeline()
 
     GstElement *bin = gst_bin_new("audio_bin");
     gst_bin_add_many(GST_BIN(bin),
-                     tee, queue1, audioSink, queue2, convert, resample, m_split, m_appsink, nullptr);
+                     m_rgVolume, tee, queue1, audioSink, queue2, convert, resample, m_split, m_appsink, nullptr);
+
+    // rg_volume → tee: ReplayGain is applied once, right here, before the
+    // signal splits — so the real audio output and the spectrum tap below
+    // always see an identical, RG-adjusted signal. Deliberately a separate
+    // element from playbin's own "volume" property (still used for the
+    // user volume slider) so the two stay independently controllable.
+    gst_element_link(m_rgVolume, tee);
 
     // tee → queue1 → autoaudiosink
     gst_element_link(tee,    queue1);
@@ -83,10 +91,11 @@ void GstPlayer::buildPipeline()
     gst_element_link(m_split,    m_appsink);
 
 
-    // Ghost pad so playbin can connect to the bin
-    GstPad *teeSinkPad = gst_element_get_static_pad(tee, "sink");
-    gst_element_add_pad(bin, gst_ghost_pad_new("sink", teeSinkPad));
-    gst_object_unref(teeSinkPad);
+    // Ghost pad so playbin can connect to the bin — now sourced from
+    // rg_volume's sink pad (the new entry point) rather than tee's.
+    GstPad *rgVolumeSinkPad = gst_element_get_static_pad(m_rgVolume, "sink");
+    gst_element_add_pad(bin, gst_ghost_pad_new("sink", rgVolumeSinkPad));
+    gst_object_unref(rgVolumeSinkPad);
 
     g_object_set(m_playbin, "audio-sink", bin, nullptr);
 
@@ -188,23 +197,23 @@ double GstPlayer::volume() const
     double linear = 1.0;
     g_object_get(m_playbin, "volume", &linear, nullptr);
     if (linear < 0.0) linear = 0.0;
-    if (m_rgFactor > 0.0001) linear /= m_rgFactor;   // back out RG so the UI slider stays accurate
     return std::cbrt(linear) * 100.0;
 }
 
 void GstPlayer::setReplayGainFactor(double linearFactor)
 {
     m_rgFactor = linearFactor;
-    applyVolume();
+    if (m_rgVolume)
+        g_object_set(m_rgVolume, "volume", linearFactor, nullptr);
 }
+
 
 void GstPlayer::applyVolume()
 {
     if (!m_playbin) return;
-    double linear = std::pow(m_userVolumePercent / 100.0, 3.0) * m_rgFactor;
+    double linear = std::pow(m_userVolumePercent / 100.0, 3.0);
     g_object_set(m_playbin, "volume", linear, nullptr);
 }
-
 
 bool GstPlayer::isPlaying() const
 {

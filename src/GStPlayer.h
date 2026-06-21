@@ -66,8 +66,9 @@ private:
     GstElement  *m_playbin  = nullptr;
     GstElement  *m_appsink  = nullptr;
     GstElement  *m_split    = nullptr;
+    GstElement  *m_rgVolume = nullptr;   // applies ReplayGain before the tee, so
+        // both playback and spectrum see it
     gulong       m_atfSignal = 0;
-
     QStringList  m_playlist;
     int          m_currentIndex  = -1;
     int          m_nextIndex     = -1;   // queued by about-to-finish
