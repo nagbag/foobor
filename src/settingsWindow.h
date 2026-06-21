@@ -46,6 +46,9 @@ signals:
     void shortcutsChanged();
     void volumeSettingsChanged();
     void performanceSettingsChanged();
+
+    void statusBarSettingsChanged();
+
     void replayGainSettingsChanged();
 
 private:
@@ -130,6 +133,8 @@ private:
     QCheckBox *m_bgStopNotExposedCheck = nullptr;
     QCheckBox *m_spectrumStopMinimizedCheck = nullptr;
     QCheckBox *m_spectrumStopNotExposedCheck = nullptr;
+
+    QCheckBox *m_showStatusBarCheck = nullptr;
 
     QComboBox *m_rgModeCombo         = nullptr;
     QSlider   *m_rgPreampWithRG      = nullptr;

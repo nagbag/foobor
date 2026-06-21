@@ -175,4 +175,13 @@ private:
 
     void updateReplayGain();
     bool playlistIsSingleAlbum() const;
+
+    void setupStatusBar();
+    void updatePlaybackStateLabel(bool playing);
+    void updateNowPlayingFormatLabel(const QString &filePath);
+
+    QLabel *m_statusStateLabel      = nullptr;
+    QLabel *m_statusTimeLabel       = nullptr;
+    QLabel *m_statusFormatLabel     = nullptr;
+    QLabel *m_statusReplayGainLabel = nullptr;
 };

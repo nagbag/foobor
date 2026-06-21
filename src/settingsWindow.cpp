@@ -912,6 +912,24 @@ void SettingsWindow::buildLibraryPage()
 
     vbox->addWidget(rgGroup);
 
+    auto *statusBarGroup = new QGroupBox("Status bar");
+    auto *statusBarVbox  = new QVBoxLayout(statusBarGroup);
+
+    m_showStatusBarCheck = new QCheckBox(
+        "Show status bar (playback state, time, format, ReplayGain)");
+    QSettings sbs("MusicPlayer", "musicplayer");
+    m_showStatusBarCheck->setChecked(sbs.value("statusbar/visible", true).toBool());
+    statusBarVbox->addWidget(m_showStatusBarCheck);
+
+    auto *statusBarSaveBtn = new QPushButton("Save status bar setting");
+    statusBarVbox->addWidget(statusBarSaveBtn);
+    connect(statusBarSaveBtn, &QPushButton::clicked, this, [this]{
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("statusbar/visible", m_showStatusBarCheck->isChecked());
+        emit statusBarSettingsChanged();
+    });
+
+    vbox->addWidget(statusBarGroup);
     vbox->addStretch();
     m_stack->addWidget(page);
 

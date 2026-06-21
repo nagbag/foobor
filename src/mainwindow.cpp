@@ -7,6 +7,13 @@
 #include "lyricswidget.h"
 #include "browserwidget.h"
 
+#include <taglib/fileref.h>
+#include <taglib/tag.h>
+#include <taglib/audioproperties.h>
+#include <taglib/flacfile.h>
+#include <taglib/mp4file.h>
+
+
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QSplitter>
@@ -32,6 +39,7 @@
 #include <QApplication>
 #include <QMenu>
 #include <QAction>
+#include <QStatusBar>
 
 // test commit
 
@@ -110,7 +118,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_gst,     &GstPlayer::positionChanged, this, &MainWindow::onPositionChanged);
     connect(m_gst,     &GstPlayer::durationChanged, this, &MainWindow::onDurationChanged);
     connect(m_gst,     &GstPlayer::playingChanged,  this,
-            [this](bool playing){ m_bgWidget->setPlaying(playing); });
+            [this](bool playing){
+                m_bgWidget->setPlaying(playing);
+                updatePlaybackStateLabel(playing);
+            });
 
     setupUi();  // m_playlistView created here
 
@@ -508,6 +519,12 @@ void MainWindow::setupUi()
     connect(m_settingsWindow, &SettingsWindow::replayGainSettingsChanged,
             this, &MainWindow::updateReplayGain);
 
+    connect(m_settingsWindow, &SettingsWindow::statusBarSettingsChanged,
+            this, [this]{
+                QSettings s("MusicPlayer", "musicplayer");
+                statusBar()->setVisible(s.value("statusbar/visible", true).toBool());
+            });
+
     connect(m_settingsWindow, &SettingsWindow::playlistSettingsChanged,
             m_playlistView, &PlaylistWidget::applySettings);
 
@@ -520,6 +537,7 @@ void MainWindow::setupUi()
     connect(m_gst, &GstPlayer::positionChanged,
             m_lyricsWidget, &LyricsWidget::setPosition, Qt::QueuedConnection);
 
+    setupStatusBar();
     restoreLayout();
 }
 
@@ -797,6 +815,8 @@ void MainWindow::onTrackChanged(int index)
 
     const PlaylistEntry *e = m_playlistView->entryForItem(m_playlistView->currentItem());
     if (e) {
+        updateNowPlayingFormatLabel(e->filePath);
+
         if (!e->artPath.isEmpty()) {
             QString artPath = e->artPath;
             QtConcurrent::run([this, artPath]() {
@@ -847,8 +867,11 @@ void MainWindow::onPositionChanged(qint64 position)
         if (m_seekBar->maximum() > 0)
             m_seekBar->setValue(static_cast<int>(position));
         m_timeLabel->setText(formatMs(position) + " / " + formatMs(dur));
+        if (m_statusTimeLabel)
+            m_statusTimeLabel->setText(m_timeLabel->text());
     }
 }
+
 void MainWindow::applyVolumeRange()
 {
     double rawNow = m_gst->volume();
@@ -1232,6 +1255,110 @@ void MainWindow::onVolumeChanged(int value)
     if (m_settingVolumeProgrammatically) return;
     m_gst->setVolume(displayToRawVolume(sliderToDisplayPercent(value)));
 }
+
+// ---------------------------------------------------------------------------
+// Status bar
+// ---------------------------------------------------------------------------
+void MainWindow::setupStatusBar()
+{
+    auto *bar = statusBar();
+    bar->setSizeGripEnabled(false);
+    bar->setStyleSheet(
+        "QStatusBar { background-color: #262626; color: #ffffff; border-top: 1px solid #3a3a3a; }"
+        "QStatusBar::item { border: none; }"
+        );
+
+    auto *container = new QWidget(bar);
+    auto *hbox = new QHBoxLayout(container);
+    hbox->setContentsMargins(8, 2, 8, 2);
+    hbox->setSpacing(8);
+
+    QString labelStyle = "QLabel { color: #ffffff; background: transparent; }";
+
+    auto addSep = [&]{
+        auto *sep = new QFrame(container);
+        sep->setFrameShape(QFrame::VLine);
+        sep->setFrameShadow(QFrame::Sunken);
+        sep->setStyleSheet("color: #555;");
+        hbox->addWidget(sep);
+    };
+
+    m_statusStateLabel = new QLabel("Stopped", container);
+    m_statusStateLabel->setStyleSheet(labelStyle);
+    hbox->addWidget(m_statusStateLabel);
+    addSep();
+
+    m_statusTimeLabel = new QLabel("0:00 / 0:00", container);
+    m_statusTimeLabel->setStyleSheet(labelStyle);
+    hbox->addWidget(m_statusTimeLabel);
+    addSep();
+
+    m_statusFormatLabel = new QLabel("", container);
+    m_statusFormatLabel->setStyleSheet(labelStyle);
+    hbox->addWidget(m_statusFormatLabel);
+    addSep();
+
+    m_statusReplayGainLabel = new QLabel("RG  Album: —   Track: —", container);
+    m_statusReplayGainLabel->setStyleSheet(labelStyle);
+    hbox->addWidget(m_statusReplayGainLabel);
+
+    bar->addWidget(container);
+
+    QSettings s("MusicPlayer", "musicplayer");
+    bar->setVisible(s.value("statusbar/visible", true).toBool());
+}
+
+void MainWindow::updatePlaybackStateLabel(bool playing)
+{
+    if (!m_statusStateLabel) return;
+    if (m_gst->currentIndex() < 0) {
+        m_statusStateLabel->setText("Stopped");
+        return;
+    }
+    m_statusStateLabel->setText(playing ? "Playing" : "Paused");
+}
+
+void MainWindow::updateNowPlayingFormatLabel(const QString &filePath)
+{
+    if (!m_statusFormatLabel) return;
+
+    QString ext = QFileInfo(filePath).suffix().toUpper();
+    QString text = ext;
+
+    const std::string path = filePath.toUtf8().constData();
+    QString lowerExt = ext.toLower();
+
+    int sampleRate    = 0;
+    int bitsPerSample = 0;
+
+    if (lowerExt == "flac") {
+        TagLib::FLAC::File f(path.c_str());
+        if (f.audioProperties()) {
+            sampleRate    = f.audioProperties()->sampleRate();
+            bitsPerSample = f.audioProperties()->sampleWidth();
+        }
+    } else if (lowerExt == "m4a" || lowerExt == "aac") {
+        TagLib::MP4::File f(path.c_str());
+        if (f.audioProperties()) {
+            sampleRate    = f.audioProperties()->sampleRate();
+            bitsPerSample = f.audioProperties()->bitsPerSample();
+        }
+    } else {
+        // Lossy / other formats: generic interface is fine, no meaningful
+        // bit depth to report for these anyway.
+        TagLib::FileRef ref(filePath.toUtf8().constData());
+        if (!ref.isNull() && ref.audioProperties())
+            sampleRate = ref.audioProperties()->sampleRate();
+    }
+
+    if (bitsPerSample > 0)
+        text += QString(" · %1-bit").arg(bitsPerSample);
+    if (sampleRate > 0)
+        text += QString(" · %1 kHz").arg(sampleRate / 1000.0, 0, 'f', 1);
+
+    m_statusFormatLabel->setText(text);
+}
+
 void MainWindow::pollExternalVolume()
 {
     if (m_volumeSliderBeingDragged) return;
@@ -1276,14 +1403,25 @@ void MainWindow::updateReplayGain()
     QSettings s("MusicPlayer", "musicplayer");
     QString mode = s.value("replaygain/mode", "none").toString();
 
-    if (mode == "none") {
-        m_gst->setReplayGainFactor(1.0);
-        return;
+    const PlaylistEntry *e = m_playlistView->entryForItem(m_playlistView->currentItem());
+
+    // Always display the raw tags, independent of whether RG processing is on.
+    if (m_statusReplayGainLabel) {
+        if (e) {
+            QString albumStr = e->hasRgAlbumGain
+                                   ? QString("%1 dB").arg(e->rgAlbumGain, 0, 'f', 1)
+                                   : "n/a";
+            QString trackStr = e->hasRgTrackGain
+                                   ? QString("%1 dB").arg(e->rgTrackGain, 0, 'f', 1)
+                                   : "n/a";
+            m_statusReplayGainLabel->setText(
+                QString("RG  Album: %1   Track: %2").arg(albumStr, trackStr));
+        } else {
+            m_statusReplayGainLabel->setText("RG  Album: —   Track: —");
+        }
     }
 
-    const PlaylistEntry *e = m_playlistView->entryForItem(m_playlistView->currentItem());
-    if (!e) {
-        qDebug() << "ReplayGain: no current entry, factor=1.0";
+    if (mode == "none" || !e) {
         m_gst->setReplayGainFactor(1.0);
         return;
     }
