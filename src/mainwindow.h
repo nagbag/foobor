@@ -179,9 +179,13 @@ private:
     void setupStatusBar();
     void updatePlaybackStateLabel(bool playing);
     void updateNowPlayingFormatLabel(const QString &filePath);
+    void updateSelectionPlaytimeLabel();
+    void updatePlaylistTotalDuration();
 
     QLabel *m_statusStateLabel      = nullptr;
+    QLabel *m_statusSelectionLabel  = nullptr;
     QLabel *m_statusTimeLabel       = nullptr;
     QLabel *m_statusFormatLabel     = nullptr;
     QLabel *m_statusReplayGainLabel = nullptr;
+    qint64  m_playlistTotalDurationMs = 0;
 };

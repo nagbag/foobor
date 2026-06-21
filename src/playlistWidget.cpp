@@ -174,6 +174,21 @@ void PlaylistWidget::setCurrentRow(int gstIndex)
     }
 }
 
+// Returns {selectedTrackCount, totalDurationMs} for the current selection.
+QPair<int, qint64> PlaylistWidget::selectionStats() const
+{
+    int count = 0;
+    qint64 totalMs = 0;
+    for (QTreeWidgetItem *item : selectedItems()) {
+        auto it = m_itemToEntry.constFind(item);
+        if (it != m_itemToEntry.constEnd()) {
+            ++count;
+            totalMs += m_entries[it.value()].durationMs;
+        }
+    }
+    return {count, totalMs};
+}
+
 // ---------------------------------------------------------------------------
 void PlaylistWidget::rebuild()
 {

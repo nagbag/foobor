@@ -50,6 +50,8 @@ public:
 
     QList<PlaylistEntry> entries() const { return m_entries; }
 
+    QPair<int, qint64> selectionStats() const;
+
     void setCurrentRow(int gstIndex);
 
 signals:

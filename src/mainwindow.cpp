@@ -84,8 +84,17 @@ static double rawToDisplayVolume(double rawPercent)
 
 static QString formatMs(qint64 ms)
 {
-    qint64 secs = ms / 1000;
-    return QString("%1:%2").arg(secs / 60).arg(secs % 60, 2, 10, QChar('0'));
+    qint64 totalSecs = ms / 1000;
+    qint64 hours = totalSecs / 3600;
+    qint64 mins  = (totalSecs % 3600) / 60;
+    qint64 secs  = totalSecs % 60;
+
+    if (hours > 0)
+        return QString("%1:%2:%3").arg(hours)
+            .arg(mins, 2, 10, QChar('0'))
+            .arg(secs, 2, 10, QChar('0'));
+
+    return QString("%1:%2").arg(mins).arg(secs, 2, 10, QChar('0'));
 }
 
 // ---------------------------------------------------------------------------
@@ -477,7 +486,12 @@ void MainWindow::setupUi()
 
     connect(m_playlistView, &PlaylistWidget::entriesChanged, this, [this]{
         m_gst->setPlaylist(m_playlistView->filePaths());
+        updatePlaylistTotalDuration();
+        updateSelectionPlaytimeLabel();
     });
+
+    connect(m_playlistView, &QTreeWidget::itemSelectionChanged,
+            this, &MainWindow::updateSelectionPlaytimeLabel);
 
     connect(m_spectrumWidget2, &SpectrumWidget::settingsRequested, this, [this]{
         m_settingsWindow->openPage(SettingsWindow::PageSpectrum);
@@ -867,8 +881,10 @@ void MainWindow::onPositionChanged(qint64 position)
         if (m_seekBar->maximum() > 0)
             m_seekBar->setValue(static_cast<int>(position));
         m_timeLabel->setText(formatMs(position) + " / " + formatMs(dur));
-        if (m_statusTimeLabel)
-            m_statusTimeLabel->setText(m_timeLabel->text());
+        if (m_statusTimeLabel) {
+            m_statusTimeLabel->setText(formatMs(position) + " / " + formatMs(dur) +
+                                       " (" + formatMs(m_playlistTotalDurationMs) + ")");
+        }
     }
 }
 
@@ -1288,6 +1304,11 @@ void MainWindow::setupStatusBar()
     hbox->addWidget(m_statusStateLabel);
     addSep();
 
+    m_statusSelectionLabel = new QLabel("0 tracks | 0:00", container);
+    m_statusSelectionLabel->setStyleSheet(labelStyle);
+    hbox->addWidget(m_statusSelectionLabel);
+    addSep();
+
     m_statusTimeLabel = new QLabel("0:00 / 0:00", container);
     m_statusTimeLabel->setStyleSheet(labelStyle);
     hbox->addWidget(m_statusTimeLabel);
@@ -1357,6 +1378,24 @@ void MainWindow::updateNowPlayingFormatLabel(const QString &filePath)
         text += QString(" · %1 kHz").arg(sampleRate / 1000.0, 0, 'f', 1);
 
     m_statusFormatLabel->setText(text);
+}
+
+void MainWindow::updateSelectionPlaytimeLabel()
+{
+    if (!m_statusSelectionLabel) return;
+    auto stats = m_playlistView->selectionStats();
+    int count = stats.first;
+    qint64 ms = stats.second;
+    m_statusSelectionLabel->setText(
+        QString("%1 %2 | %3").arg(count).arg(count == 1 ? "track" : "tracks").arg(formatMs(ms)));
+}
+
+void MainWindow::updatePlaylistTotalDuration()
+{
+    qint64 total = 0;
+    for (const PlaylistEntry &e : m_playlistView->entries())
+        total += e.durationMs;
+    m_playlistTotalDurationMs = total;
 }
 
 void MainWindow::pollExternalVolume()
