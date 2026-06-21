@@ -350,6 +350,7 @@ void MainWindow::setupUi()
     // ── Browser panel ────────────────────────────────────────────────────────
     m_browserWidget = new BrowserWidget(this);
     m_browserWidget->restoreState();
+    m_browserWidget->installEventFilter(this);   // Tab-key zone handling
     m_browserContainer = makePanel("Browser", m_browserWidget, this);
     m_artistAlbumSplit->addWidget(m_browserContainer);
 
@@ -415,6 +416,7 @@ void MainWindow::setupUi()
     m_bottomSplit->addWidget(m_lyricsPanel);
 
     m_playlistView  = new PlaylistWidget(this);
+    m_playlistView->installEventFilter(this);   // Tab-key zone handling
     m_playlistPanel = makePanel("Playlist", m_playlistView, this);
     m_bottomSplit->addWidget(m_playlistPanel);
     m_bottomSplit->setStretchFactor(0, 1);
@@ -601,7 +603,13 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
         artButton->setText("♪");
         artButton->setProperty("albumId", primary.id);
         artButton->setProperty("hasVariants", group.variants.size() > 1);
+        // ClickFocus, not StrongFocus: still focusable by mouse click and by
+        // our own setFocus() calls (arrow keys, type-ahead, Tab redirection),
+        // but excluded from Qt's automatic Tab/Backtab traversal so Tab can't
+        // walk through albums one button at a time.
+        artButton->setFocusPolicy(Qt::ClickFocus);
         artButton->installEventFilter(this);
+
         QObject::connect(artButton, &QPushButton::clicked,
                          this, &MainWindow::onAlbumClicked);
         m_albumButtons[primary.id] = artButton;
@@ -648,8 +656,6 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
             m_coverLoader->loadCovers(toLoad);
         });
     }
-
-    updateAlbumTabOrder();
 }
 // ---------------------------------------------------------------------------
 // Helper: highlight the selected album button and clear the previous one.
@@ -669,16 +675,18 @@ void MainWindow::selectAlbumButton(int albumId)
 }
 
 // ---------------------------------------------------------------------------
-// Keeps Tab/Shift+Tab moving Browser → album grid (row-major) → Playlist.
-// Rebuilt every time the grid repopulates, since buttons are recreated.
-void MainWindow::updateAlbumTabOrder()
+// Returns the album button that should receive focus when Tab-ing into the
+// albums zone: the currently selected album if one exists, else the first
+// button in the grid. Used by both the browser→albums and playlist→albums
+// transitions so re-entering the zone lands somewhere sensible.
+QPushButton *MainWindow::albumZoneEntryButton() const
 {
-    QWidget *prev = m_browserWidget;
-    for (QPushButton *btn : m_albumButtonOrder) {
-        setTabOrder(prev, btn);
-        prev = btn;
+    if (m_selectedAlbumId != -1) {
+        auto it = m_albumButtons.find(m_selectedAlbumId);
+        if (it != m_albumButtons.end())
+            return it.value();
     }
-    setTabOrder(prev, m_playlistView);
+    return m_albumButtonOrder.isEmpty() ? nullptr : m_albumButtonOrder.first();
 }
 
 // ---------------------------------------------------------------------------
@@ -1159,6 +1167,31 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         }
     }
 
+    // ── Tab-zone handling: Browser → Albums → Tracks ──────────────────────────
+    if (watched == m_browserWidget && event->type() == QEvent::KeyPress) {
+        auto *ke = static_cast<QKeyEvent*>(event);
+        if (ke->key() == Qt::Key_Tab) {
+            QPushButton *entry = albumZoneEntryButton();
+            if (entry) {
+                entry->setFocus(Qt::TabFocusReason);
+                m_albumScroll->ensureWidgetVisible(entry);
+            }
+            return true;
+        }
+    }
+
+    if (watched == m_playlistView && event->type() == QEvent::KeyPress) {
+        auto *ke = static_cast<QKeyEvent*>(event);
+        if (ke->key() == Qt::Key_Backtab) {
+            QPushButton *entry = albumZoneEntryButton();
+            if (entry) {
+                entry->setFocus(Qt::BacktabFocusReason);
+                m_albumScroll->ensureWidgetVisible(entry);
+            }
+            return true;
+        }
+    }
+
     // ── Album buttons ────────────────────────────────────────────────────────
     QPushButton *btn = qobject_cast<QPushButton *>(watched);
     if (btn && btn->property("albumId").isValid()) {
@@ -1195,10 +1228,18 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             case Qt::Key_Enter:
                 performAlbumEnterAction(btn);
                 return true;
+            case Qt::Key_Tab:
+                // Albums are one Tab-stop, not one-per-button — exit straight
+                // to the playlist regardless of which button currently has focus.
+                m_playlistView->setFocus(Qt::TabFocusReason);
+                return true;
+            case Qt::Key_Backtab:
+                m_browserWidget->setFocus(Qt::BacktabFocusReason);
+                return true;
             default: {
                 QString text = ke->text();
                 if (text.isEmpty() || !text.at(0).isPrint())
-                    return false;   // e.g. Tab — let it fall through to normal focus traversal
+                    return false;
 
                 if (m_albumTypeaheadTimer.isValid() && m_albumTypeaheadTimer.elapsed() < 1000)
                     m_albumTypeaheadBuffer += text;

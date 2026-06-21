@@ -181,7 +181,7 @@ private:
     bool playlistIsSingleAlbum() const;
 
     void performAlbumEnterAction(QPushButton *btn);
-    void updateAlbumTabOrder();
+    QPushButton *albumZoneEntryButton() const;
 
     void setupStatusBar();
     void updatePlaybackStateLabel(bool playing);
