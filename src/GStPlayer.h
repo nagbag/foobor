@@ -4,6 +4,8 @@
 #include <QUrl>
 #include <QStringList>
 #include <gst/gst.h>
+#include <QElapsedTimer>
+#include <QMutex>
 
 // GstPlayer wraps a GStreamer playbin pipeline.
 // It provides:
@@ -47,7 +49,7 @@ signals:
     void durationChanged(qint64 ms);
     void playingChanged(bool playing);
     // Raw interleaved float PCM, 2 channels, 44100 Hz
-    void pcmAvailable(const float *data, int frameCount, int channels);
+    void pcmAvailable(QVector<float> data, int channels);
 
 private:
     void buildPipeline();
@@ -65,10 +67,13 @@ private:
 
     GstElement  *m_playbin  = nullptr;
     GstElement  *m_appsink  = nullptr;
-    GstElement  *m_split    = nullptr;
+    QTimer       *m_spectrumTimer = nullptr;
     GstElement  *m_rgVolume = nullptr;   // applies ReplayGain before the tee, so
         // both playback and spectrum see it
     gulong       m_atfSignal = 0;
+    QTimer *m_stateWatchdog = nullptr;   // fires if pipeline stalls after play()
+    QMutex        m_pcmMutex;
+    QVector<float> m_latestPcm;
     QStringList  m_playlist;
     int          m_currentIndex  = -1;
     int          m_nextIndex     = -1;   // queued by about-to-finish

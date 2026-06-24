@@ -51,6 +51,7 @@ A foobar2000-like music player for Linux.
 	- [ ] Right-click -> copy (path, name, artist, album artist)
 * [x] Volume is too loud
 * [x] Album art load times
+* [ ] Need a now playing icon for the columms
 - [ ] Browser is weird (views other than albumartist don't always work)
 - [ ] When clicking on an album to see it while currently in a playlist, make a copy of current playlist, allow restoration of that playlist
 

@@ -349,7 +349,7 @@ QList<Album> Database::albumsByArtist(int artistId)
     QList<Album> list;
     QSqlQuery q(m_db);
 
-    qDebug() << "albumsByArtist:" << artistId;
+    // FqDebug() << "albumsByArtist:" << artistId;
     if (artistId == -1){ // all artists
         q.prepare("SELECT id, artist_id, title, year, genre, art_path "
                   "FROM albums ORDER BY year DESC, title");
@@ -375,7 +375,7 @@ QList<Album> Database::albumsByArtist(int artistId)
         list.append(a);
         //qDebug() << a.title;
     }
-    qDebug() << "albumsByArtist(-2) returning" << list.size() << "albums";
+    // qDebug() << "albumsByArtist(-2) returning" << list.size() << "albums";
     return list;
 }
 
@@ -470,7 +470,7 @@ void Database::updateAlbumFolderCreationDate(int albumId)
     findTrack.prepare("SELECT file_path FROM tracks WHERE album_id = ? LIMIT 1");
     findTrack.addBindValue(albumId);
     if (!findTrack.exec() || !findTrack.next()) {
-        qDebug() << "No track for album" << albumId;
+        // qDebug() << "No track for album" << albumId;
         return;
     }
 
@@ -487,7 +487,7 @@ void Database::updateAlbumFolderCreationDate(int albumId)
 
     qint64 creationTime = static_cast<qint64>(statBuf.st_ctime);
     QDateTime dt = QDateTime::fromSecsSinceEpoch(creationTime);
-    qDebug() << "Album" << albumId << "folder:" << folderPath << "ctime:" << dt.toString(Qt::ISODate);
+    // qDebug() << "Album" << albumId << "folder:" << folderPath << "ctime:" << dt.toString(Qt::ISODate);
 
     QSqlQuery update(m_db);
     update.prepare("UPDATE albums SET folder_creation_date = ? WHERE id = ?");

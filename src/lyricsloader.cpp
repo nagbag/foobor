@@ -73,11 +73,12 @@ QString LyricsLoader::readTagLyrics(const QString &filePath)
     TagLib::PropertyMap props = ref.file()->properties();
 
     // DEBUG: print all available keys
+    /*
     for (auto it = props.begin(); it != props.end(); ++it) {
         fprintf(stderr, "TAG KEY: [%s]\n", it->first.to8Bit(true).c_str());
     }
     fflush(stderr);
-
+    */
 
     // Keys to check in priority order — deliberately exclude UNSYNCEDLYRICS
     // because the tag name is unreliable; we detect sync from content instead.

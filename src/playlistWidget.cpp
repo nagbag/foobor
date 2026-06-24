@@ -208,11 +208,10 @@ QPair<int, qint64> PlaylistWidget::selectionStats() const
 // ---------------------------------------------------------------------------
 void PlaylistWidget::rebuild()
 {
-    QElapsedTimer timer; timer.start();
     setUpdatesEnabled(false);
     clear();
     m_itemToEntry.clear();
-    fprintf(stderr, "clear took %lld ms\n", timer.elapsed()); timer.restart();
+    // fprintf(stderr, "clear took %lld ms\n", timer.elapsed()); timer.restart();
 
     setColumnCount(m_columns.size());
     QStringList headers;
@@ -260,11 +259,11 @@ void PlaylistWidget::rebuild()
         m_itemToEntry[row] = i;
     }
 
-    fprintf(stderr, "building items took %lld ms\n", timer.elapsed()); timer.restart();
+    // fprintf(stderr, "building items took %lld ms\n", timer.elapsed()); timer.restart();
     expandAll();
-    fprintf(stderr, "expandAll took %lld ms\n", timer.elapsed()); timer.restart();
+    // fprintf(stderr, "expandAll took %lld ms\n", timer.elapsed()); timer.restart();
     setUpdatesEnabled(true);
-    fprintf(stderr, "setUpdatesEnabled took %lld ms\n", timer.elapsed());
+    // fprintf(stderr, "setUpdatesEnabled took %lld ms\n", timer.elapsed());
 }
 
 // ---------------------------------------------------------------------------

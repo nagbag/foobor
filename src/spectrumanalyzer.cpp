@@ -82,9 +82,10 @@ QVector<float> SpectrumAnalyzer::computeBands(const QVector<float> &samples, int
 }
 
 // ---------------------------------------------------------------------------
-void SpectrumAnalyzer::onPcmAvailable(const float *data, int frameCount, int channels)
+void SpectrumAnalyzer::onPcmAvailable(QVector<float> data, int channels)
 {
     if (!m_enabled) return;
+    int frameCount = data.size() / channels;
     int fftSize = 512;
     while (fftSize < frameCount && fftSize < 4096) fftSize <<= 1;
 
