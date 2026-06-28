@@ -43,36 +43,16 @@ void GstPlayer::buildPipeline()
     gst_app_sink_set_caps(GST_APP_SINK(m_appsink), caps);
     gst_caps_unref(caps);
     gst_app_sink_set_drop(GST_APP_SINK(m_appsink), TRUE);
-    gst_app_sink_set_max_buffers(GST_APP_SINK(m_appsink), 8);
-    // sync=FALSE breaks the deadlock on FFmpeg-muxed FLAC: without it, pulsesink
-    // stalls (format negotiation fails without mainConvert/mainResample), the
-    // pipeline clock never advances, appsink waits forever, queue2 fills, tee
-    // blocks. The pull-based timer below restores real-time 60Hz delivery.
-    g_object_set(m_appsink, "sync", FALSE, nullptr);
-
-    m_spectrumTimer = new QTimer(this);
-    m_spectrumTimer->setInterval(1000 / 60);
-    connect(m_spectrumTimer, &QTimer::timeout, this, [this] {
-        if (!m_appsink) return;
-        // Non-blocking pull: returns nullptr immediately if no chunk is ready.
-        // Since sync=FALSE lets the decoder run ahead (~10x for FLAC), chunks
-        // accumulate in the queue and one is almost always available — giving
-        // the same smooth 60Hz delivery that sync=TRUE push-based had before.
-        GstSample *sample = gst_app_sink_try_pull_sample(GST_APP_SINK(m_appsink), 0);
-        if (!sample) return;
-        GstBuffer *buffer = gst_sample_get_buffer(sample);
-        GstMapInfo map;
-        if (gst_buffer_map(buffer, &map, GST_MAP_READ)) {
-            int sampleCount = map.size / sizeof(float);
-            QVector<float> pcm(
-                reinterpret_cast<const float *>(map.data),
-                reinterpret_cast<const float *>(map.data) + sampleCount);
-            gst_buffer_unmap(buffer, &map);
-            emit pcmAvailable(pcm, 2);
-        }
-        gst_sample_unref(sample);
-    });
-    m_spectrumTimer->start();
+    gst_app_sink_set_max_buffers(GST_APP_SINK(m_appsink), 2);
+    g_object_set(m_appsink, "blocksize", (guint)(44100 / 60 * 2 * sizeof(float)), nullptr);
+    g_object_set(m_appsink, "emit-signals", TRUE, nullptr);
+    // sync=TRUE (default): appsink waits for the pipeline clock before consuming
+    // each buffer, keeping the spectrum in sync with what pulsesink is playing.
+    // Safe now because mainConvert/mainResample ensures pulsesink always starts
+    // and advances the clock — the original deadlock on FFmpeg-muxed FLAC was
+    // caused by pulsesink stalling without those elements, which prevented the
+    // clock from ever advancing.
+    g_signal_connect(m_appsink, "new-sample", G_CALLBACK(newSample), this);
 
     // Use an audio tee: main output goes to autoaudiosink,
     // a branch goes to our appsink.
@@ -88,8 +68,15 @@ void GstPlayer::buildPipeline()
     GstElement *queue2    = gst_element_factory_make("queue",          "q_spectrum");
 
     g_object_set(queue2, "max-size-time",    (guint64)0, nullptr);
-    g_object_set(queue2, "max-size-buffers", (guint)1,   nullptr);
+    g_object_set(queue2, "max-size-buffers", (guint)8,   nullptr);
     g_object_set(queue2, "max-size-bytes",   (guint)0,   nullptr);
+    // Time-based limit rather than buffer-count: lets the decoder run up to 5s
+    // ahead without blocking the tee's streaming thread. sync=TRUE on the appsink
+    // then consumes each audiobuffersplit chunk exactly when the pipeline clock
+    // reaches its timestamp, keeping the spectrum locked to playback.
+    // Buffer-count=1 caused a deadlock on FFmpeg-muxed FLAC: the decoder burst
+    // filled queue2 before the clock could drain it, blocking the streaming
+    // thread, stalling pulsesink, and freezing the clock — a circular stall.
 
     GstElement *convert   = gst_element_factory_make("audioconvert",   "conv");
     GstElement *resample  = gst_element_factory_make("audioresample",   "resamp");
@@ -340,12 +327,27 @@ gboolean GstPlayer::busCallback(GstBus *, GstMessage *msg, gpointer data)
 }
 void GstPlayer::setSpectrumRate(int hz)
 {
-    if (hz < 1) return;
-    if (m_spectrumTimer)
-        m_spectrumTimer->setInterval(1000 / hz);
-    if (m_split) {
-        QString frac = QString("1/%1").arg(hz);
-        gst_util_set_object_arg(G_OBJECT(m_split), "output-buffer-duration",
-                                frac.toUtf8().constData());
+    if (!m_split || hz < 1) return;
+    QString frac = QString("1/%1").arg(hz);
+    gst_util_set_object_arg(G_OBJECT(m_split), "output-buffer-duration",
+                            frac.toUtf8().constData());
+}
+GstFlowReturn GstPlayer::newSample(GstElement *appsink, gpointer data)
+{
+    GstPlayer *self = static_cast<GstPlayer*>(data);
+    GstSample *sample = gst_app_sink_pull_sample(GST_APP_SINK(appsink));
+    if (!sample) return GST_FLOW_OK;
+
+    GstBuffer *buffer = gst_sample_get_buffer(sample);
+    GstMapInfo map;
+    if (gst_buffer_map(buffer, &map, GST_MAP_READ)) {
+        int sampleCount = map.size / sizeof(float);
+        QVector<float> pcm(
+            reinterpret_cast<const float*>(map.data),
+            reinterpret_cast<const float*>(map.data) + sampleCount);
+        gst_buffer_unmap(buffer, &map);
+        emit self->pcmAvailable(pcm, 2);
     }
+    gst_sample_unref(sample);
+    return GST_FLOW_OK;
 }

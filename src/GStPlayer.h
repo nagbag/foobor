@@ -75,5 +75,5 @@ private:
     bool         m_aboutToFinishFired = false;
 
     QTimer       m_posTimer;
-    QTimer *m_spectrumTimer = nullptr;
+    static GstFlowReturn newSample(GstElement *appsink, gpointer data);
 };
