@@ -4,8 +4,7 @@
 #include <QUrl>
 #include <QStringList>
 #include <gst/gst.h>
-#include <QElapsedTimer>
-#include <QMutex>
+#include <QVector>
 
 // GstPlayer wraps a GStreamer playbin pipeline.
 // It provides:
@@ -63,21 +62,18 @@ private:
     // GStreamer bus / callbacks (static, bridged to instance)
     static gboolean  busCallback(GstBus *bus, GstMessage *msg, gpointer data);
     static void      aboutToFinish(GstElement *playbin, gpointer data);
-    static GstFlowReturn newSample(GstElement *appsink, gpointer data);
 
     GstElement  *m_playbin  = nullptr;
     GstElement  *m_appsink  = nullptr;
-    QTimer       *m_spectrumTimer = nullptr;
+    GstElement  *m_split    = nullptr;
     GstElement  *m_rgVolume = nullptr;   // applies ReplayGain before the tee, so
         // both playback and spectrum see it
     gulong       m_atfSignal = 0;
-    QTimer *m_stateWatchdog = nullptr;   // fires if pipeline stalls after play()
-    QMutex        m_pcmMutex;
-    QVector<float> m_latestPcm;
     QStringList  m_playlist;
     int          m_currentIndex  = -1;
     int          m_nextIndex     = -1;   // queued by about-to-finish
     bool         m_aboutToFinishFired = false;
 
     QTimer       m_posTimer;
+    QTimer *m_spectrumTimer = nullptr;
 };

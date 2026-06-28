@@ -549,6 +549,9 @@ void MainWindow::setupUi()
                     extractColorPalette(m_currentArtPixmap);
             });
 
+    connect(m_gst, &GstPlayer::positionChanged,
+            m_lyricsWidget, &LyricsWidget::setPosition, Qt::QueuedConnection);
+
     connect(m_gst, &GstPlayer::pcmAvailable,
             m_spectrumAnalyzer, &SpectrumAnalyzer::onPcmAvailable,
             Qt::QueuedConnection);
@@ -1010,8 +1013,8 @@ void MainWindow::extractColorPalette(const QPixmap &pixmap)
     QFuture<QHash<QString, QColor>> future = QtConcurrent::run([image]() {
         QElapsedTimer t; t.start();
         auto result = PaletteGenerator::generateSwatches(image, 12);
-        // fprintf(stderr, "Palette took %lld ms\n", t.elapsed());
-        // fflush(stderr);
+        fprintf(stderr, "Palette took %lld ms\n", t.elapsed());
+        fflush(stderr);
         return result;
     });
     auto *watcher = new QFutureWatcher<QHash<QString, QColor>>(this);

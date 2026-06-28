@@ -42,31 +42,35 @@ void GstPlayer::buildPipeline()
                                         nullptr);
     gst_app_sink_set_caps(GST_APP_SINK(m_appsink), caps);
     gst_caps_unref(caps);
-
     gst_app_sink_set_drop(GST_APP_SINK(m_appsink), TRUE);
-    gst_app_sink_set_max_buffers(GST_APP_SINK(m_appsink), 2);
-    g_object_set(m_appsink, "emit-signals", TRUE, nullptr);
-    // sync=FALSE: don't wait for the pipeline clock before consuming.
-    // The spectrum branch is display-only — sub-frame timing precision
-    // doesn't matter, and any clock-based blocking here backs up through
-    // audiobuffersplit into queue2 and deadlocks the tee on files whose
-    // decoder runs slightly ahead of real-time (FFmpeg-muxed FLAC).
+    gst_app_sink_set_max_buffers(GST_APP_SINK(m_appsink), 8);
+    // sync=FALSE breaks the deadlock on FFmpeg-muxed FLAC: without it, pulsesink
+    // stalls (format negotiation fails without mainConvert/mainResample), the
+    // pipeline clock never advances, appsink waits forever, queue2 fills, tee
+    // blocks. The pull-based timer below restores real-time 60Hz delivery.
     g_object_set(m_appsink, "sync", FALSE, nullptr);
-    g_signal_connect(m_appsink, "new-sample", G_CALLBACK(newSample), this);
 
-    // Drive spectrum updates at a fixed wall-clock rate, completely independent
-    // of how the decoder delivers audio. newSample just stores the latest PCM;
-    // this timer emits it at 60Hz. Eliminates the burst/silence pulsing caused
-    // by audiobuffersplit outputting all its chunks in rapid succession when
-    // sync=FALSE removes clock backpressure.
     m_spectrumTimer = new QTimer(this);
     m_spectrumTimer->setInterval(1000 / 60);
-    connect(m_spectrumTimer, &QTimer::timeout, this, [this]{
-        QMutexLocker locker(&m_pcmMutex);
-        if (m_latestPcm.isEmpty()) return;
-        QVector<float> copy = m_latestPcm;
-        locker.unlock();
-        emit pcmAvailable(copy, 2);
+    connect(m_spectrumTimer, &QTimer::timeout, this, [this] {
+        if (!m_appsink) return;
+        // Non-blocking pull: returns nullptr immediately if no chunk is ready.
+        // Since sync=FALSE lets the decoder run ahead (~10x for FLAC), chunks
+        // accumulate in the queue and one is almost always available — giving
+        // the same smooth 60Hz delivery that sync=TRUE push-based had before.
+        GstSample *sample = gst_app_sink_try_pull_sample(GST_APP_SINK(m_appsink), 0);
+        if (!sample) return;
+        GstBuffer *buffer = gst_sample_get_buffer(sample);
+        GstMapInfo map;
+        if (gst_buffer_map(buffer, &map, GST_MAP_READ)) {
+            int sampleCount = map.size / sizeof(float);
+            QVector<float> pcm(
+                reinterpret_cast<const float *>(map.data),
+                reinterpret_cast<const float *>(map.data) + sampleCount);
+            gst_buffer_unmap(buffer, &map);
+            emit pcmAvailable(pcm, 2);
+        }
+        gst_sample_unref(sample);
     });
     m_spectrumTimer->start();
 
@@ -83,44 +87,39 @@ void GstPlayer::buildPipeline()
     GstElement *audioSink = gst_element_factory_make("autoaudiosink",  "audio_out");
     GstElement *queue2    = gst_element_factory_make("queue",          "q_spectrum");
 
-    g_object_set(queue2, "max-size-time",    (guint64)0,  nullptr);
-    g_object_set(queue2, "max-size-buffers", (guint)8,    nullptr);
-    g_object_set(queue2, "max-size-bytes",   (guint)0,    nullptr);
-    // No leaky — audiobuffersplit needs a clean, gap-free stream to produce
-    // correct fixed-size output chunks.  The 16-buffer headroom handles any
-    // burst from the decoder without blocking.  The real guard against tee
-    // blocking is sync=FALSE on the appsink below: that removes all
-    // clock-based back-pressure from the spectrum branch, so the tee's
-    // streaming thread returns immediately regardless of decoder speed.
+    g_object_set(queue2, "max-size-time",    (guint64)0, nullptr);
+    g_object_set(queue2, "max-size-buffers", (guint)1,   nullptr);
+    g_object_set(queue2, "max-size-bytes",   (guint)0,   nullptr);
 
     GstElement *convert   = gst_element_factory_make("audioconvert",   "conv");
     GstElement *resample  = gst_element_factory_make("audioresample",   "resamp");
+    m_split = gst_element_factory_make("audiobuffersplit","split");
+    gst_util_set_object_arg(G_OBJECT(m_split), "output-buffer-duration", "1/60");
 
     GstElement *bin = gst_bin_new("audio_bin");
     gst_bin_add_many(GST_BIN(bin),
                      m_rgVolume, tee, queue1, mainConvert, mainResample, audioSink,
-                     queue2, convert, resample, m_appsink, nullptr);
+                     queue2, convert, resample, m_split, m_appsink, nullptr);
 
+    // rg_volume → tee: ReplayGain is applied once, right here, before the
+    // signal splits — so the real audio output and the spectrum tap below
+    // always see an identical, RG-adjusted signal. Deliberately a separate
+    // element from playbin's own "volume" property (still used for the
+    // user volume slider) so the two stay independently controllable.
+    gst_element_link(m_rgVolume, tee);
 
-    // Helper: logs failures so we know immediately if the pipeline is
-    // partially wired.  A silent link failure here would cause a stall
-    // on specific files with no bus error.
-    auto link = [](GstElement *a, GstElement *b) {
-        if (!gst_element_link(a, b)) {
-            qCritical() << "GstPlayer: failed to link"
-                        << GST_ELEMENT_NAME(a) << "→" << GST_ELEMENT_NAME(b);
-        }
-    };
+    // tee → queue1 → autoaudiosink
+    gst_element_link(tee,          queue1);
+    gst_element_link(queue1,       mainConvert);
+    gst_element_link(mainConvert,  mainResample);
+    gst_element_link(mainResample, audioSink);
 
-    link(m_rgVolume,  tee);
-    link(tee,         queue1);
-    link(queue1,      mainConvert);
-    link(mainConvert, mainResample);
-    link(mainResample, audioSink);
-    link(tee,         queue2);
-    link(queue2,      convert);
-    link(convert,     resample);
-    link(resample,    m_appsink);
+    // tee → queue2 → audioconvert → audioresample → appsink
+    gst_element_link(tee,     queue2);
+    gst_element_link(queue2,  convert);
+    gst_element_link(convert, resample);
+    gst_element_link(resample, m_split);
+    gst_element_link(m_split,    m_appsink);
 
 
     // Ghost pad so playbin can connect to the bin — now sourced from
@@ -186,57 +185,18 @@ void GstPlayer::playNext()
 void GstPlayer::loadCurrent()
 {
     if (!m_playbin || m_currentIndex < 0) return;
-    QMutexLocker locker(&m_pcmMutex);
-    m_latestPcm.clear();
     gst_element_set_state(m_playbin, GST_STATE_READY);
     QByteArray uri = QUrl::fromLocalFile(m_playlist[m_currentIndex])
                          .toString().toUtf8();
     g_object_set(m_playbin, "uri", uri.constData(), nullptr);
-    qDebug() << "GstPlayer::loadCurrent URI:" << QString::fromUtf8(uri);
 }
 
 // ---------------------------------------------------------------------------
 void GstPlayer::play()
 {
-    if (!m_playbin) return;
-
-    GstStateChangeReturn ret = gst_element_set_state(m_playbin, GST_STATE_PLAYING);
-    qDebug() << "GstPlayer::play() set_state returned:"
-             << (ret == GST_STATE_CHANGE_SUCCESS  ? "SUCCESS"  :
-                     ret == GST_STATE_CHANGE_ASYNC     ? "ASYNC"    :
-                     ret == GST_STATE_CHANGE_NO_PREROLL ? "NO_PREROLL" : "FAILURE");
-
-    emit playingChanged(true);
-
-    // 2-second sanity check: confirms whether the pipeline actually reached
-    // PLAYING and whether position/duration queries return useful values.
-    // Runs on the Qt main thread via the event loop — safe to call GStreamer
-    // query functions here since they're thread-safe read-only operations.
-
-
-    // If the state change is async (normal), arm a watchdog — if the
-    // pipeline hasn't confirmed PLAYING via ASYNC_DONE within 5 seconds,
-    // something has silently stalled (cap negotiation failure, tee deadlock,
-    // etc.) and we want to know about it.
-    if (ret == GST_STATE_CHANGE_ASYNC) {
-        if (!m_stateWatchdog) {
-            m_stateWatchdog = new QTimer(this);
-            m_stateWatchdog->setSingleShot(true);
-            connect(m_stateWatchdog, &QTimer::timeout, this, [this]{
-                GstState state, pending;
-                gst_element_get_state(m_playbin, &state, &pending, 0);
-                qWarning() << "GstPlayer watchdog: pipeline still hasn't reached PLAYING after 5s."
-                           << "Current state:" << gst_element_state_get_name(state)
-                           << "Pending:" << gst_element_state_get_name(pending);
-                // Dump the full pipeline state tree so we can see which
-                // element is stuck.
-                gst_debug_bin_to_dot_file_with_ts(GST_BIN(m_playbin),
-                                                  GST_DEBUG_GRAPH_SHOW_ALL, "stalled_pipeline");
-                qWarning() << "GstPlayer: pipeline dot file written to GST_DEBUG_DUMP_DOT_DIR "
-                              "(set that env var to a writable path to get the file).";
-            });
-        }
-        m_stateWatchdog->start(5000);
+    if (m_playbin) {
+        gst_element_set_state(m_playbin, GST_STATE_PLAYING);
+        emit playingChanged(true);
     }
 }
 
@@ -244,8 +204,6 @@ void GstPlayer::pause()
 {
     if (m_playbin) {
         gst_element_set_state(m_playbin, GST_STATE_PAUSED);
-        QMutexLocker locker(&m_pcmMutex);
-        m_latestPcm.clear();
         emit playingChanged(false);
     }
 }
@@ -335,28 +293,6 @@ void GstPlayer::aboutToFinish(GstElement *playbin, gpointer data)
     self->m_aboutToFinishFired = true;
 }
 
-// Called from GStreamer streaming thread when a new PCM buffer is ready.
-GstFlowReturn GstPlayer::newSample(GstElement *appsink, gpointer data)
-{
-    GstPlayer *self = static_cast<GstPlayer*>(data);
-    GstSample *sample = gst_app_sink_pull_sample(GST_APP_SINK(appsink));
-    if (!sample) return GST_FLOW_OK;
-
-    GstBuffer *buffer = gst_sample_get_buffer(sample);
-    GstMapInfo map;
-    if (gst_buffer_map(buffer, &map, GST_MAP_READ)) {
-        int sampleCount = map.size / sizeof(float);
-        {
-            QMutexLocker locker(&self->m_pcmMutex);
-            self->m_latestPcm.resize(sampleCount);
-            memcpy(self->m_latestPcm.data(), map.data, map.size);
-        }
-        gst_buffer_unmap(buffer, &map);
-    }
-    gst_sample_unref(sample);
-    return GST_FLOW_OK;
-}
-
 // Called from the GStreamer bus watch (main thread via g_main_loop, or
 // Qt's GLib integration). We use QTimer::singleShot to safely bounce
 // any UI updates back to the Qt main thread.
@@ -372,19 +308,8 @@ gboolean GstPlayer::busCallback(GstBus *, GstMessage *msg, gpointer data)
         }, Qt::QueuedConnection);
         break;
 
-    case GST_MESSAGE_ASYNC_DONE:
-        QMetaObject::invokeMethod(self, [self]{
-            if (self->m_stateWatchdog) self->m_stateWatchdog->stop();
-            gint64 dur = 0;
-            gboolean durOk = gst_element_query_duration(self->m_playbin, GST_FORMAT_TIME, &dur);
-            qDebug() << "GstPlayer: ASYNC_DONE — duration query:"
-                     << (durOk ? "OK" : "FAILED")
-                     << dur / GST_MSECOND << "ms";
-            emit self->durationChanged(self->duration());
-        }, Qt::QueuedConnection);
-        break;
-
     case GST_MESSAGE_DURATION_CHANGED:
+    case GST_MESSAGE_ASYNC_DONE:
         QMetaObject::invokeMethod(self, [self]{
             emit self->durationChanged(self->duration());
         }, Qt::QueuedConnection);
@@ -395,15 +320,6 @@ gboolean GstPlayer::busCallback(GstBus *, GstMessage *msg, gpointer data)
         gchar  *dbg = nullptr;
         gst_message_parse_error(msg, &err, &dbg);
         qWarning() << "GStreamer error:" << err->message << dbg;
-        g_error_free(err);
-        g_free(dbg);
-        break;
-    }
-    case GST_MESSAGE_WARNING: {
-        GError *err = nullptr;
-        gchar  *dbg = nullptr;
-        gst_message_parse_warning(msg, &err, &dbg);
-        qWarning() << "GStreamer warning:" << err->message << dbg;
         g_error_free(err);
         g_free(dbg);
         break;
@@ -424,6 +340,12 @@ gboolean GstPlayer::busCallback(GstBus *, GstMessage *msg, gpointer data)
 }
 void GstPlayer::setSpectrumRate(int hz)
 {
-    if (m_spectrumTimer && hz > 0)
+    if (hz < 1) return;
+    if (m_spectrumTimer)
         m_spectrumTimer->setInterval(1000 / hz);
+    if (m_split) {
+        QString frac = QString("1/%1").arg(hz);
+        gst_util_set_object_arg(G_OBJECT(m_split), "output-buffer-duration",
+                                frac.toUtf8().constData());
+    }
 }
