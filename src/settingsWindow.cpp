@@ -792,8 +792,26 @@ void SettingsWindow::buildLibraryPage()
     m_libraryScanStatusLabel->setStyleSheet("color: #aaa; font-size: 11px;");
     vbox->addWidget(m_libraryScanStatusLabel);
 
-    auto *suffixGroup = new QGroupBox("Album variant suffixes");
+    auto *suffixGroup = new QGroupBox("Album variant grouping");
     auto *suffixVbox  = new QVBoxLayout(suffixGroup);
+
+    m_groupVariantsCheck = new QCheckBox("Group album variants together");
+    suffixVbox->addWidget(m_groupVariantsCheck);
+
+    auto *primaryRow = new QHBoxLayout;
+    primaryRow->addWidget(new QLabel("Position grouped album using:"));
+    m_variantPrimaryCombo = new QComboBox;
+    m_variantPrimaryCombo->addItem("First (original) release",  "first");
+    m_variantPrimaryCombo->addItem("Last (most recent) release", "last");
+    primaryRow->addWidget(m_variantPrimaryCombo, 1);
+    suffixVbox->addLayout(primaryRow);
+
+    auto *primaryHint = new QLabel(
+        "Which variant's year and art represent the group, and where it sorts — "
+        "e.g. a remaster shows at its original release date instead of the reissue date.");
+    primaryHint->setWordWrap(true);
+    primaryHint->setStyleSheet("color: #888; font-size: 11px;");
+    suffixVbox->addWidget(primaryHint);
 
     auto *suffixHint = new QLabel(
         "One suffix per line. Albums whose titles differ only by these suffixes "
@@ -811,11 +829,25 @@ void SettingsWindow::buildLibraryPage()
                                         "Anniversary Edition\nExpanded Edition\nSpecial Edition").toString());
     suffixVbox->addWidget(m_suffixEdit);
 
-    auto *suffixSaveBtn = new QPushButton("Save suffixes");
+    m_groupVariantsCheck->setChecked(qs.value("library/groupVariants", true).toBool());
+    int primaryIdx = m_variantPrimaryCombo->findData(qs.value("library/variantPrimary", "last").toString());
+    m_variantPrimaryCombo->setCurrentIndex(primaryIdx >= 0 ? primaryIdx : 0);
+
+    auto updateVariantSubControls = [this](bool enabled){
+        m_variantPrimaryCombo->setEnabled(enabled);
+        m_suffixEdit->setEnabled(enabled);
+    };
+    updateVariantSubControls(m_groupVariantsCheck->isChecked());
+    connect(m_groupVariantsCheck, &QCheckBox::toggled, this, updateVariantSubControls);
+
+    auto *suffixSaveBtn = new QPushButton("Save grouping settings");
     suffixVbox->addWidget(suffixSaveBtn);
     connect(suffixSaveBtn, &QPushButton::clicked, this, [this]{
         QSettings s("MusicPlayer", "musicplayer");
         s.setValue("library/variantSuffixes", m_suffixEdit->toPlainText());
+        s.setValue("library/groupVariants", m_groupVariantsCheck->isChecked());
+        s.setValue("library/variantPrimary", m_variantPrimaryCombo->currentData().toString());
+        emit variantGroupingSettingsChanged();
     });
 
     vbox->addWidget(suffixGroup);

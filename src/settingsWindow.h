@@ -51,6 +51,8 @@ signals:
 
     void replayGainSettingsChanged();
 
+    void variantGroupingSettingsChanged();
+
 private:
     void buildPlaylistPage();
     void buildColoursPage();
@@ -124,6 +126,9 @@ private:
 
     static const QStringList k_swatchNames;
     QPlainTextEdit *m_suffixEdit = nullptr;
+
+    QCheckBox      *m_groupVariantsCheck  = nullptr;
+    QComboBox      *m_variantPrimaryCombo = nullptr;
 
     QDoubleSpinBox *m_volMin = nullptr;
     QDoubleSpinBox *m_volMax = nullptr;

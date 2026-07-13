@@ -224,6 +224,8 @@ MainWindow::MainWindow(QWidget *parent)
 static QStringList loadVariantSuffixes()
 {
     QSettings s("MusicPlayer", "musicplayer");
+    if (!s.value("library/groupVariants", true).toBool())
+        return {};
     QString raw = s.value("library/variantSuffixes",
                           "Deluxe\n"
                           "Deluxe Edition\n"
@@ -244,6 +246,13 @@ static QStringList loadVariantSuffixes()
             list << s.trimmed();
     return list;
 }
+
+static bool loadPreferFirstRelease()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    return s.value("library/variantPrimary", "last").toString() == "first";
+}
+
 MainWindow::~MainWindow()
 {
     m_scanThread->quit();
@@ -783,20 +792,21 @@ void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> f
                                            int summaryId)
 {
 
-    QStringList suffixes = loadVariantSuffixes();
+    QStringList suffixes           = loadVariantSuffixes();
+    bool        preferFirstRelease = loadPreferFirstRelease();
 
     if (summaryId == 0 || (summaryId < 0 && fieldValues.isEmpty())) {
-        loadAlbumCovers(m_db->albumGroupsByArtist(-1, suffixes));
+        loadAlbumCovers(m_db->albumGroupsByArtist(-1, suffixes, preferFirstRelease));
         m_artistInfoWidget->setVisible(false);
         return;
     }
     if (summaryId == 1) {
-        loadAlbumCovers(m_db->albumGroupsRecentlyAdded(suffixes));
+        loadAlbumCovers(m_db->albumGroupsRecentlyAdded(suffixes, preferFirstRelease));
         m_artistInfoWidget->setVisible(false);
         return;
     }
     if (summaryId == 2) {
-        loadAlbumCovers(m_db->albumGroupsRecentlyReleased(suffixes));
+        loadAlbumCovers(m_db->albumGroupsRecentlyReleased(suffixes, preferFirstRelease));
         m_artistInfoWidget->setVisible(false);
         return;
     }
@@ -805,7 +815,7 @@ void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> f
     for (auto it = fieldValues.constBegin(); it != fieldValues.constEnd(); ++it)
         dbMap[BrowserWidget::fieldName(it.key())] = it.value();
 
-    loadAlbumCovers(m_db->albumGroupsByFieldSelection(dbMap, suffixes));
+    loadAlbumCovers(m_db->albumGroupsByFieldSelection(dbMap, suffixes, preferFirstRelease));
 
     // Show band info panel only when browsing by album artist
     QString artistName = fieldValues.value(BrowserWidget::Field::AlbumArtist);

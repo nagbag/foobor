@@ -54,6 +54,7 @@ A foobar2000-like music player for Linux.
 * [ ] Need a now playing icon for the columms
 - [ ] Browser is weird (views other than albumartist don't always work)
 - [ ] When clicking on an album to see it while currently in a playlist, make a copy of current playlist, allow restoration of that playlist
+- [ ] Before album art is loaded, the selection is displayed with a white border, keep that border once albums are loaded and use it to represent select in album browser
 
 ### Short-Term
 - [ ] Change album sort order incoming tracks
