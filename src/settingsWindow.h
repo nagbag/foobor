@@ -54,6 +54,8 @@ signals:
     void variantGroupingSettingsChanged();
 
 private:
+
+    void saveAllSettings();   // called by the global Apply/OK bar; saves every page's pending changes
     void buildPlaylistPage();
     void buildColoursPage();
     void buildSpectrumPage();

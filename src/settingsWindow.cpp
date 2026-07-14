@@ -46,8 +46,13 @@ SettingsWindow::SettingsWindow(QWidget *parent)
 {
     setWindowTitle("Settings");
     setMinimumSize(680, 520);
+    resize(760, 720);   // Library/Spectrum pages are dense — open big enough to avoid squishing
 
-    auto *root = new QHBoxLayout(this);
+    auto *outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
+
+    auto *root = new QHBoxLayout;
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
@@ -69,6 +74,8 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     m_stack = new QStackedWidget(this);
     root->addWidget(m_stack, 1);
 
+    outer->addLayout(root, 1);
+
     buildPlaylistPage();   // index 0
     buildColoursPage();    // index 1
     buildSpectrumPage();   // index 2
@@ -79,6 +86,28 @@ SettingsWindow::SettingsWindow(QWidget *parent)
             m_stack, &QStackedWidget::setCurrentIndex);
     m_categoryList->setCurrentRow(0);
 
+    // ── Global Ok / Apply / Cancel — applies every page's pending changes ──
+    auto *bottomSep = new QFrame(this);
+    bottomSep->setFrameShape(QFrame::HLine);
+    bottomSep->setFrameShadow(QFrame::Sunken);
+    outer->addWidget(bottomSep);
+
+    auto *globalButtons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Apply | QDialogButtonBox::Cancel, this);
+    connect(globalButtons, &QDialogButtonBox::accepted, this, [this]{
+        saveAllSettings();
+        accept();
+    });
+    connect(globalButtons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this]{
+        saveAllSettings();
+    });
+    connect(globalButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);  // closes without reverting pending edits
+
+    auto *bottomBar = new QHBoxLayout;
+    bottomBar->setContentsMargins(12, 8, 12, 8);
+    bottomBar->addWidget(globalButtons);
+    outer->addLayout(bottomBar);
+
     loadSettings();
     loadColourSettings();
 }
@@ -86,6 +115,65 @@ SettingsWindow::SettingsWindow(QWidget *parent)
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Global Apply/OK — saves every page's pending changes at once
+// ---------------------------------------------------------------------------
+
+void SettingsWindow::saveAllSettings()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+
+    // Playlist
+    saveSettings();
+    emit playlistSettingsChanged();
+
+    // Colours
+    saveColourSettings();
+    s.setValue("background/animationsEnabled", m_bgAnimationsCheck->isChecked());
+    s.setValue("background/stopMode", m_bgStopNotExposedCheck->isChecked() ? "notExposed" : "minimized");
+    emit colourSettingsChanged();
+
+    // Spectrum
+    applySpectrumSettings();   // pushes values into m_spectrumWidget + calls its own saveSettings()
+    s.setValue("spectrum/animationsEnabled", m_spectrumAnimationsCheck->isChecked());
+    s.setValue("spectrum/stopMode", m_spectrumStopNotExposedCheck->isChecked() ? "notExposed" : "minimized");
+
+    // Background + spectrum performance settings share one signal — fired
+    // once here instead of once per page like before.
+    emit performanceSettingsChanged();
+
+    // Library — album variant grouping
+    s.setValue("library/variantSuffixes", m_suffixEdit->toPlainText());
+    s.setValue("library/groupVariants", m_groupVariantsCheck->isChecked());
+    s.setValue("library/variantPrimary", m_variantPrimaryCombo->currentData().toString());
+    s.setValue("library/variantDefault", m_variantDefaultCombo->currentData().toString());
+    emit variantGroupingSettingsChanged();
+
+    // Library — volume range
+    s.setValue("volume/min", m_volMin->value());
+    s.setValue("volume/max", m_volMax->value());
+    s.setValue("volume/step", m_volStep->value());
+    emit volumeSettingsChanged();
+
+    // Library — ReplayGain
+    s.setValue("replaygain/mode", m_rgModeCombo->currentData().toString());
+    s.setValue("replaygain/preampWithRG",    m_rgPreampWithRG->value() / 10.0);
+    s.setValue("replaygain/preampWithoutRG", m_rgPreampWithoutRG->value() / 10.0);
+    emit replayGainSettingsChanged();
+
+    // Library — status bar
+    s.setValue("statusbar/visible", m_showStatusBarCheck->isChecked());
+    emit statusBarSettingsChanged();
+
+    // Library — keyboard navigation (no signal: MainWindow re-reads this
+    // QSettings key fresh each time Enter is pressed on an album)
+    s.setValue("browser/enterAction", m_browserEnterActionCombo->currentData().toString());
+
+    // Shortcuts
+    saveShortcutSettings();
+    emit shortcutsChanged();
+}
 
 void SettingsWindow::openPage(Page page)
 {
@@ -186,8 +274,6 @@ void SettingsWindow::buildPlaylistPage()
     grpButtons->addWidget(removeGrp);
     grpButtons->addStretch();
     grpVbox->addLayout(grpButtons);
-    vbox->addWidget(grpGroup);
-    vbox->addStretch();
 
     auto *buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Apply | QDialogButtonBox::Cancel);
@@ -203,15 +289,6 @@ void SettingsWindow::buildPlaylistPage()
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     vbox->addWidget(buttons);
 
-    connect(addCol, &QPushButton::clicked, this, [this]{
-        int row = m_columnTable->rowCount();
-        m_columnTable->insertRow(row);
-        m_columnTable->setItem(row, 0, new QTableWidgetItem("New Column"));
-        m_columnTable->setItem(row, 1, new QTableWidgetItem("%title%"));
-        auto *alignCombo = new QComboBox;
-        alignCombo->addItems({"Left", "Center", "Right"});
-        m_columnTable->setCellWidget(row, 2, alignCombo);
-    });
     connect(removeCol, &QPushButton::clicked, this, [this]{
         if (!m_columnTable->selectedItems().isEmpty())
             m_columnTable->removeRow(m_columnTable->currentRow());
@@ -327,28 +404,6 @@ void SettingsWindow::buildColoursPage()
     }
     vbox->addWidget(mapGroup);
     vbox->addStretch();
-
-    auto *buttons = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Apply | QDialogButtonBox::Cancel);
-    connect(buttons, &QDialogButtonBox::accepted, this, [this]{
-        saveColourSettings();
-        QSettings s("MusicPlayer", "musicplayer");
-        s.setValue("background/animationsEnabled", m_bgAnimationsCheck->isChecked());
-        s.setValue("background/stopMode", m_bgStopNotExposedCheck->isChecked() ? "notExposed" : "minimized");
-        emit colourSettingsChanged();
-        emit performanceSettingsChanged();
-        accept();
-    });
-    connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this]{
-        saveColourSettings();
-        QSettings s("MusicPlayer", "musicplayer");
-        s.setValue("background/animationsEnabled", m_bgAnimationsCheck->isChecked());
-        s.setValue("background/stopMode", m_bgStopNotExposedCheck->isChecked() ? "notExposed" : "minimized");
-        emit colourSettingsChanged();
-        emit performanceSettingsChanged();
-    });
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    vbox->addWidget(buttons);
 
     m_stack->addWidget(page);
 }
@@ -525,29 +580,16 @@ void SettingsWindow::buildSpectrumPage()
     vbox->addWidget(gradGroup);
     vbox->addStretch();
 
-    // ── Buttons ──────────────────────────────────────────────────────────────
-    auto *buttons = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Apply |
-        QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults);
+    // ── Restore defaults ────────────────────────────────────────────────────
+    // Resets these fields in the UI only; nothing is written to disk until
+    // the dialog's global Apply/OK is clicked.
+    auto *restoreRow = new QHBoxLayout;
+    restoreRow->addStretch();
+    auto *restoreBtn = new QPushButton("Restore Spectrum Defaults");
+    restoreRow->addWidget(restoreBtn);
+    vbox->addLayout(restoreRow);
 
-    connect(buttons, &QDialogButtonBox::accepted, this, [this]{
-        applySpectrumSettings();
-        QSettings s("MusicPlayer", "musicplayer");
-        s.setValue("spectrum/animationsEnabled", m_spectrumAnimationsCheck->isChecked());
-        s.setValue("spectrum/stopMode", m_spectrumStopNotExposedCheck->isChecked() ? "notExposed" : "minimized");
-        emit performanceSettingsChanged();
-        accept();
-    });
-    connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this]{
-        applySpectrumSettings();
-        QSettings s("MusicPlayer", "musicplayer");
-        s.setValue("spectrum/animationsEnabled", m_spectrumAnimationsCheck->isChecked());
-        s.setValue("spectrum/stopMode", m_spectrumStopNotExposedCheck->isChecked() ? "notExposed" : "minimized");
-        emit performanceSettingsChanged();
-    });
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this, [this]{
-        // Reset UI to defaults — does not apply until OK/Apply
+    connect(restoreBtn, &QPushButton::clicked, this, [this]{
         m_spBandCount->setValue(128);
         m_spBarGapPx->setValue(1);
         m_spBarLerpSpeed->setValue(0.15);
@@ -568,9 +610,259 @@ void SettingsWindow::buildSpectrumPage()
         m_spFreqAmpScale->setValue(2.0);
     });
 
-    vbox->addWidget(buttons);
     m_stack->addWidget(page);
 }
+void SettingsWindow::buildLibraryPage()
+{
+    auto *page = new QWidget;
+    auto *vbox = new QVBoxLayout(page);
+    vbox->setContentsMargins(12, 12, 12, 12);
+    vbox->setSpacing(12);
+
+    auto *folderGroup = new QGroupBox("Music library folder");
+    auto *folderVbox  = new QVBoxLayout(folderGroup);
+
+    QSettings s("MusicPlayer", "musicplayer");
+    QString saved = s.value("library/folder", "").toString();
+
+    m_libraryFolderLabel = new QLabel(saved.isEmpty() ? "(not set)" : saved);
+    m_libraryFolderLabel->setWordWrap(true);
+    m_libraryFolderLabel->setStyleSheet("color: #aaa; font-size: 11px;");
+    folderVbox->addWidget(m_libraryFolderLabel);
+
+    auto *chooseFolderBtn = new QPushButton("Choose folder and do full rescan…");
+    folderVbox->addWidget(chooseFolderBtn);
+    vbox->addWidget(folderGroup);
+
+    auto *scanGroup = new QGroupBox("Scan");
+    auto *scanVbox  = new QVBoxLayout(scanGroup);
+
+    auto *hardBtn = new QPushButton("Full rescan (wipes and rebuilds library)");
+    auto *softBtn = new QPushButton("Soft refresh (add new / update changed files only)");
+    scanVbox->addWidget(hardBtn);
+    scanVbox->addWidget(softBtn);
+    vbox->addWidget(scanGroup);
+
+    m_libraryScanStatusLabel = new QLabel("", page);
+    m_libraryScanStatusLabel->setStyleSheet("color: #aaa; font-size: 11px;");
+    vbox->addWidget(m_libraryScanStatusLabel);
+
+    auto *suffixGroup = new QGroupBox("Album variant grouping");
+    auto *suffixVbox  = new QVBoxLayout(suffixGroup);
+
+    m_groupVariantsCheck = new QCheckBox("Group album variants together");
+    suffixVbox->addWidget(m_groupVariantsCheck);
+
+    auto *primaryRow = new QHBoxLayout;
+    primaryRow->addWidget(new QLabel("Position grouped album using:"));
+    m_variantPrimaryCombo = new QComboBox;
+    m_variantPrimaryCombo->addItem("First (original) release",  "first");
+    m_variantPrimaryCombo->addItem("Last (most recent) release", "last");
+    primaryRow->addWidget(m_variantPrimaryCombo, 1);
+    suffixVbox->addLayout(primaryRow);
+
+    auto *primaryHint = new QLabel(
+        "Only affects sort position — e.g. lets a remaster slot in at its original "
+        "release date instead of the reissue date. What's actually shown and played "
+        "is controlled by \"Default variant\" below.");
+    primaryHint->setWordWrap(true);
+    primaryHint->setStyleSheet("color: #888; font-size: 11px;");
+    suffixVbox->addWidget(primaryHint);
+
+    auto *defaultRow = new QHBoxLayout;
+    defaultRow->addWidget(new QLabel("Default variant (shown and played):"));
+    m_variantDefaultCombo = new QComboBox;
+    m_variantDefaultCombo->addItem("First (original) release",   "first");
+    m_variantDefaultCombo->addItem("Last (most recent) release",  "last");
+    defaultRow->addWidget(m_variantDefaultCombo, 1);
+    suffixVbox->addLayout(defaultRow);
+
+    auto *defaultHint = new QLabel(
+        "Which variant's art, title, year, and tracks actually show and play — "
+        "independent of where it's positioned above. Right-click an album any time to switch.");
+    defaultHint->setWordWrap(true);
+    defaultHint->setStyleSheet("color: #888; font-size: 11px;");
+    suffixVbox->addWidget(defaultHint);
+
+    auto *suffixHint = new QLabel(
+        "One suffix per line. Albums whose titles differ only by these suffixes "
+        "(in brackets) will be grouped together, e.g. \"Deluxe\", \"Instrumental\".");
+    suffixHint->setWordWrap(true);
+    suffixHint->setStyleSheet("color: #888; font-size: 11px;");
+    suffixVbox->addWidget(suffixHint);
+
+    m_suffixEdit = new QPlainTextEdit;
+    m_suffixEdit->setFixedHeight(120);
+    QSettings qs("MusicPlayer", "musicplayer");
+    m_suffixEdit->setPlainText(qs.value("library/variantSuffixes",
+                                        "Deluxe\nDeluxe Edition\nDeluxe Version\nInstrumental\nAcoustic\n"
+                                        "Acoustic Version\nBonus Track Edition\nRemastered\nRemaster\n"
+                                        "Anniversary Edition\nExpanded Edition\nSpecial Edition").toString());
+    suffixVbox->addWidget(m_suffixEdit);
+
+    m_groupVariantsCheck->setChecked(qs.value("library/groupVariants", true).toBool());
+    int primaryIdx = m_variantPrimaryCombo->findData(qs.value("library/variantPrimary", "last").toString());
+    m_variantPrimaryCombo->setCurrentIndex(primaryIdx >= 0 ? primaryIdx : 0);
+
+    int defaultIdx = m_variantDefaultCombo->findData(
+        qs.value("library/variantDefault", "last").toString());
+    m_variantDefaultCombo->setCurrentIndex(defaultIdx >= 0 ? defaultIdx : 0);
+
+    auto updateVariantSubControls = [this](bool enabled){
+        m_variantPrimaryCombo->setEnabled(enabled);
+        m_suffixEdit->setEnabled(enabled);
+        m_variantDefaultCombo->setEnabled(enabled);
+    };
+    updateVariantSubControls(m_groupVariantsCheck->isChecked());
+    connect(m_groupVariantsCheck, &QCheckBox::toggled, this, updateVariantSubControls);
+
+    vbox->addWidget(suffixGroup);
+
+    auto *volGroup = new QGroupBox("Volume");
+    auto *volForm  = new QFormLayout(volGroup);
+
+    m_volMin = new QDoubleSpinBox;
+    m_volMin->setRange(0.0, 100.0);
+    m_volMin->setDecimals(1);
+    m_volMin->setSingleStep(0.5);
+    m_volMin->setSuffix("%");
+    volForm->addRow("Minimum volume:", m_volMin);
+
+    m_volMax = new QDoubleSpinBox;
+    m_volMax->setRange(0.0, 100.0);
+    m_volMax->setDecimals(1);
+    m_volMax->setSingleStep(0.5);
+    m_volMax->setSuffix("%");
+    volForm->addRow("Maximum volume:", m_volMax);
+
+    m_volStep = new QDoubleSpinBox;
+    m_volStep->setRange(0.1, 50.0);
+    m_volStep->setDecimals(1);
+    m_volStep->setSingleStep(0.1);
+    m_volStep->setSuffix("%");
+    volForm->addRow("Volume step (shortcut):", m_volStep);
+
+    QSettings vs("MusicPlayer", "musicplayer");
+    m_volMin->setValue(vs.value("volume/min", 0.0).toDouble());
+    m_volMax->setValue(vs.value("volume/max", 100.0).toDouble());
+    m_volStep->setValue(vs.value("volume/step", 5.0).toDouble());
+
+    vbox->addWidget(volGroup);
+
+    auto *rgGroup = new QGroupBox("ReplayGain");
+    auto *rgForm  = new QFormLayout(rgGroup);
+
+    m_rgModeCombo = new QComboBox;
+    m_rgModeCombo->addItem("None",           "none");
+    m_rgModeCombo->addItem("Album",          "album");
+    m_rgModeCombo->addItem("Track",          "track");
+    m_rgModeCombo->addItem("Playlist Order", "playlist");
+    rgForm->addRow("Source mode:", m_rgModeCombo);
+
+    auto *withRgRow = new QHBoxLayout;
+    m_rgPreampWithRG = new QSlider(Qt::Horizontal);
+    m_rgPreampWithRG->setRange(-150, 150);   // tenths of a dB
+    m_rgPreampWithRGLabel = new QLabel("0.0 dB");
+    m_rgPreampWithRGLabel->setFixedWidth(56);
+    connect(m_rgPreampWithRG, &QSlider::valueChanged, this, [this](int v){
+        m_rgPreampWithRGLabel->setText(QString::number(v / 10.0, 'f', 1) + " dB");
+    });
+    withRgRow->addWidget(m_rgPreampWithRG, 1);
+    withRgRow->addWidget(m_rgPreampWithRGLabel);
+    rgForm->addRow("Preamp (with RG info):", withRgRow);
+
+    auto *withoutRgRow = new QHBoxLayout;
+    m_rgPreampWithoutRG = new QSlider(Qt::Horizontal);
+    m_rgPreampWithoutRG->setRange(-150, 150);
+    m_rgPreampWithoutRGLabel = new QLabel("0.0 dB");
+    m_rgPreampWithoutRGLabel->setFixedWidth(56);
+    connect(m_rgPreampWithoutRG, &QSlider::valueChanged, this, [this](int v){
+        m_rgPreampWithoutRGLabel->setText(QString::number(v / 10.0, 'f', 1) + " dB");
+    });
+    withoutRgRow->addWidget(m_rgPreampWithoutRG, 1);
+    withoutRgRow->addWidget(m_rgPreampWithoutRGLabel);
+    rgForm->addRow("Preamp (without RG info):", withoutRgRow);
+
+    QSettings rgs("MusicPlayer", "musicplayer");
+    int modeIdx = m_rgModeCombo->findData(rgs.value("replaygain/mode", "none").toString());
+    m_rgModeCombo->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
+    m_rgPreampWithRG->setValue(qRound(rgs.value("replaygain/preampWithRG", 0.0).toDouble() * 10.0));
+    m_rgPreampWithoutRG->setValue(qRound(rgs.value("replaygain/preampWithoutRG", 0.0).toDouble() * 10.0));
+
+    vbox->addWidget(rgGroup);
+
+    auto *statusBarGroup = new QGroupBox("Status bar");
+    auto *statusBarVbox  = new QVBoxLayout(statusBarGroup);
+
+    m_showStatusBarCheck = new QCheckBox(
+        "Show status bar (playback state, time, format, ReplayGain)");
+    QSettings sbs("MusicPlayer", "musicplayer");
+    m_showStatusBarCheck->setChecked(sbs.value("statusbar/visible", true).toBool());
+    statusBarVbox->addWidget(m_showStatusBarCheck);
+
+    vbox->addWidget(statusBarGroup);
+
+    auto *keyNavGroup = new QGroupBox("Keyboard navigation");
+    auto *keyNavVbox  = new QVBoxLayout(keyNavGroup);
+
+    keyNavVbox->addWidget(new QLabel("Pressing Enter on a focused album:"));
+
+    m_browserEnterActionCombo = new QComboBox;
+    m_browserEnterActionCombo->addItem("Load && play (like double-click)", "playAndLoad");
+    m_browserEnterActionCombo->addItem("Load only (like single-click)",    "loadOnly");
+    m_browserEnterActionCombo->addItem("Append to playlist",               "append");
+    keyNavVbox->addWidget(m_browserEnterActionCombo);
+
+    QSettings kns("MusicPlayer", "musicplayer");
+    QString savedAction = kns.value("browser/enterAction", "playAndLoad").toString();
+    int actionIdx = m_browserEnterActionCombo->findData(savedAction);
+    m_browserEnterActionCombo->setCurrentIndex(actionIdx >= 0 ? actionIdx : 0);
+
+    vbox->addWidget(keyNavGroup);
+    vbox->addStretch();
+
+    auto *scrollArea = new QScrollArea;
+    scrollArea->setWidget(page);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_stack->addWidget(scrollArea);
+
+    // ── Connections ──────────────────────────────────────────────────────────
+    connect(chooseFolderBtn, &QPushButton::clicked, this, [this]{
+        QString dir = QFileDialog::getExistingDirectory(
+            this, "Choose Music Folder",
+            QStandardPaths::writableLocation(QStandardPaths::MusicLocation));
+        if (dir.isEmpty()) return;
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("library/folder", dir);
+        m_libraryFolderLabel->setText(dir);
+        emit hardScanRequested(dir);
+    });
+
+    connect(hardBtn, &QPushButton::clicked, this, [this]{
+        QSettings s("MusicPlayer", "musicplayer");
+        QString folder = s.value("library/folder", "").toString();
+        if (folder.isEmpty()) {
+            QMessageBox::warning(this, "No folder set",
+                                 "Please choose a library folder first.");
+            return;
+        }
+        emit hardScanRequested(folder);
+    });
+
+    connect(softBtn, &QPushButton::clicked, this, [this]{
+        QSettings s("MusicPlayer", "musicplayer");
+        QString folder = s.value("library/folder", "").toString();
+        if (folder.isEmpty()) {
+            QMessageBox::warning(this, "No folder set",
+                                 "Please choose a library folder first.");
+            return;
+        }
+        emit softScanRequested(folder);
+    });
+}
+
 
 // ---------------------------------------------------------------------------
 // Spectrum settings helpers
@@ -757,294 +1049,7 @@ void SettingsWindow::setGstPlayer(GstPlayer *p)
 {
     m_gstPlayer = p;
 }
-void SettingsWindow::buildLibraryPage()
-{
-    auto *page = new QWidget;
-    auto *vbox = new QVBoxLayout(page);
-    vbox->setContentsMargins(12, 12, 12, 12);
-    vbox->setSpacing(12);
 
-    auto *folderGroup = new QGroupBox("Music library folder");
-    auto *folderVbox  = new QVBoxLayout(folderGroup);
-
-    QSettings s("MusicPlayer", "musicplayer");
-    QString saved = s.value("library/folder", "").toString();
-
-    m_libraryFolderLabel = new QLabel(saved.isEmpty() ? "(not set)" : saved);
-    m_libraryFolderLabel->setWordWrap(true);
-    m_libraryFolderLabel->setStyleSheet("color: #aaa; font-size: 11px;");
-    folderVbox->addWidget(m_libraryFolderLabel);
-
-    auto *chooseFolderBtn = new QPushButton("Choose folder and do full rescan…");
-    folderVbox->addWidget(chooseFolderBtn);
-    vbox->addWidget(folderGroup);
-
-    auto *scanGroup = new QGroupBox("Scan");
-    auto *scanVbox  = new QVBoxLayout(scanGroup);
-
-    auto *hardBtn = new QPushButton("Full rescan (wipes and rebuilds library)");
-    auto *softBtn = new QPushButton("Soft refresh (add new / update changed files only)");
-    scanVbox->addWidget(hardBtn);
-    scanVbox->addWidget(softBtn);
-    vbox->addWidget(scanGroup);
-
-    m_libraryScanStatusLabel = new QLabel("", page);
-    m_libraryScanStatusLabel->setStyleSheet("color: #aaa; font-size: 11px;");
-    vbox->addWidget(m_libraryScanStatusLabel);
-
-    auto *suffixGroup = new QGroupBox("Album variant grouping");
-    auto *suffixVbox  = new QVBoxLayout(suffixGroup);
-
-    m_groupVariantsCheck = new QCheckBox("Group album variants together");
-    suffixVbox->addWidget(m_groupVariantsCheck);
-
-    auto *primaryRow = new QHBoxLayout;
-    primaryRow->addWidget(new QLabel("Position grouped album using:"));
-    m_variantPrimaryCombo = new QComboBox;
-    m_variantPrimaryCombo->addItem("First (original) release",  "first");
-    m_variantPrimaryCombo->addItem("Last (most recent) release", "last");
-    primaryRow->addWidget(m_variantPrimaryCombo, 1);
-    suffixVbox->addLayout(primaryRow);
-
-    auto *primaryHint = new QLabel(
-        "Only affects sort position — e.g. lets a remaster slot in at its original "
-        "release date instead of the reissue date. What's actually shown and played "
-        "is controlled by \"Default variant\" below.");
-    primaryHint->setWordWrap(true);
-    primaryHint->setStyleSheet("color: #888; font-size: 11px;");
-    suffixVbox->addWidget(primaryHint);
-
-    auto *defaultRow = new QHBoxLayout;
-    defaultRow->addWidget(new QLabel("Default variant (shown and played):"));
-    m_variantDefaultCombo = new QComboBox;
-    m_variantDefaultCombo->addItem("First (original) release",   "first");
-    m_variantDefaultCombo->addItem("Last (most recent) release",  "last");
-    defaultRow->addWidget(m_variantDefaultCombo, 1);
-    suffixVbox->addLayout(defaultRow);
-
-    auto *defaultHint = new QLabel(
-        "Which variant's art, title, year, and tracks actually show and play — "
-        "independent of where it's positioned above. Right-click an album any time to switch.");
-    defaultHint->setWordWrap(true);
-    defaultHint->setStyleSheet("color: #888; font-size: 11px;");
-    suffixVbox->addWidget(defaultHint);
-
-    auto *suffixHint = new QLabel(
-        "One suffix per line. Albums whose titles differ only by these suffixes "
-        "(in brackets) will be grouped together, e.g. \"Deluxe\", \"Instrumental\".");
-    suffixHint->setWordWrap(true);
-    suffixHint->setStyleSheet("color: #888; font-size: 11px;");
-    suffixVbox->addWidget(suffixHint);
-
-    m_suffixEdit = new QPlainTextEdit;
-    m_suffixEdit->setFixedHeight(120);
-    QSettings qs("MusicPlayer", "musicplayer");
-    m_suffixEdit->setPlainText(qs.value("library/variantSuffixes",
-                                        "Deluxe\nDeluxe Edition\nDeluxe Version\nInstrumental\nAcoustic\n"
-                                        "Acoustic Version\nBonus Track Edition\nRemastered\nRemaster\n"
-                                        "Anniversary Edition\nExpanded Edition\nSpecial Edition").toString());
-    suffixVbox->addWidget(m_suffixEdit);
-
-    m_groupVariantsCheck->setChecked(qs.value("library/groupVariants", true).toBool());
-    int primaryIdx = m_variantPrimaryCombo->findData(qs.value("library/variantPrimary", "last").toString());
-    m_variantPrimaryCombo->setCurrentIndex(primaryIdx >= 0 ? primaryIdx : 0);
-
-    int defaultIdx = m_variantDefaultCombo->findData(
-        qs.value("library/variantDefault", "last").toString());
-    m_variantDefaultCombo->setCurrentIndex(defaultIdx >= 0 ? defaultIdx : 0);
-
-    auto updateVariantSubControls = [this](bool enabled){
-        m_variantPrimaryCombo->setEnabled(enabled);
-        m_suffixEdit->setEnabled(enabled);
-        m_variantDefaultCombo->setEnabled(enabled);
-    };
-    updateVariantSubControls(m_groupVariantsCheck->isChecked());
-    connect(m_groupVariantsCheck, &QCheckBox::toggled, this, updateVariantSubControls);
-
-    auto *suffixSaveBtn = new QPushButton("Save grouping settings");
-    suffixVbox->addWidget(suffixSaveBtn);
-    connect(suffixSaveBtn, &QPushButton::clicked, this, [this]{
-        QSettings s("MusicPlayer", "musicplayer");
-        s.setValue("library/variantSuffixes", m_suffixEdit->toPlainText());
-        s.setValue("library/groupVariants", m_groupVariantsCheck->isChecked());
-        s.setValue("library/variantPrimary", m_variantPrimaryCombo->currentData().toString());
-        s.setValue("library/variantDefault", m_variantDefaultCombo->currentData().toString());
-        emit variantGroupingSettingsChanged();
-    });
-
-    vbox->addWidget(suffixGroup);
-    auto *volGroup = new QGroupBox("Volume");
-    auto *volForm  = new QFormLayout(volGroup);
-
-    m_volMin = new QDoubleSpinBox;
-    m_volMin->setRange(0.0, 100.0);
-    m_volMin->setDecimals(1);
-    m_volMin->setSingleStep(0.5);
-    m_volMin->setSuffix("%");
-    volForm->addRow("Minimum volume:", m_volMin);
-
-    m_volMax = new QDoubleSpinBox;
-    m_volMax->setRange(0.0, 100.0);
-    m_volMax->setDecimals(1);
-    m_volMax->setSingleStep(0.5);
-    m_volMax->setSuffix("%");
-    volForm->addRow("Maximum volume:", m_volMax);
-
-    m_volStep = new QDoubleSpinBox;
-    m_volStep->setRange(0.1, 50.0);
-    m_volStep->setDecimals(1);
-    m_volStep->setSingleStep(0.1);
-    m_volStep->setSuffix("%");
-    volForm->addRow("Volume step (shortcut):", m_volStep);
-
-    QSettings vs("MusicPlayer", "musicplayer");
-    m_volMin->setValue(vs.value("volume/min", 0.0).toDouble());
-    m_volMax->setValue(vs.value("volume/max", 100.0).toDouble());
-    m_volStep->setValue(vs.value("volume/step", 5.0).toDouble());
-
-    auto *volSaveBtn = new QPushButton("Save volume settings");
-    volForm->addRow(volSaveBtn);
-    connect(volSaveBtn, &QPushButton::clicked, this, [this]{
-        QSettings s("MusicPlayer", "musicplayer");
-        s.setValue("volume/min", m_volMin->value());
-        s.setValue("volume/max", m_volMax->value());
-        s.setValue("volume/step", m_volStep->value());
-        emit volumeSettingsChanged();
-    });
-
-    vbox->addWidget(volGroup);
-
-    auto *rgGroup = new QGroupBox("ReplayGain");
-    auto *rgForm  = new QFormLayout(rgGroup);
-
-    m_rgModeCombo = new QComboBox;
-    m_rgModeCombo->addItem("None",           "none");
-    m_rgModeCombo->addItem("Album",          "album");
-    m_rgModeCombo->addItem("Track",          "track");
-    m_rgModeCombo->addItem("Playlist Order", "playlist");
-    rgForm->addRow("Source mode:", m_rgModeCombo);
-
-    auto *withRgRow = new QHBoxLayout;
-    m_rgPreampWithRG = new QSlider(Qt::Horizontal);
-    m_rgPreampWithRG->setRange(-150, 150);   // tenths of a dB
-    m_rgPreampWithRGLabel = new QLabel("0.0 dB");
-    m_rgPreampWithRGLabel->setFixedWidth(56);
-    connect(m_rgPreampWithRG, &QSlider::valueChanged, this, [this](int v){
-        m_rgPreampWithRGLabel->setText(QString::number(v / 10.0, 'f', 1) + " dB");
-    });
-    withRgRow->addWidget(m_rgPreampWithRG, 1);
-    withRgRow->addWidget(m_rgPreampWithRGLabel);
-    rgForm->addRow("Preamp (with RG info):", withRgRow);
-
-    auto *withoutRgRow = new QHBoxLayout;
-    m_rgPreampWithoutRG = new QSlider(Qt::Horizontal);
-    m_rgPreampWithoutRG->setRange(-150, 150);
-    m_rgPreampWithoutRGLabel = new QLabel("0.0 dB");
-    m_rgPreampWithoutRGLabel->setFixedWidth(56);
-    connect(m_rgPreampWithoutRG, &QSlider::valueChanged, this, [this](int v){
-        m_rgPreampWithoutRGLabel->setText(QString::number(v / 10.0, 'f', 1) + " dB");
-    });
-    withoutRgRow->addWidget(m_rgPreampWithoutRG, 1);
-    withoutRgRow->addWidget(m_rgPreampWithoutRGLabel);
-    rgForm->addRow("Preamp (without RG info):", withoutRgRow);
-
-    QSettings rgs("MusicPlayer", "musicplayer");
-    int modeIdx = m_rgModeCombo->findData(rgs.value("replaygain/mode", "none").toString());
-    m_rgModeCombo->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
-    m_rgPreampWithRG->setValue(qRound(rgs.value("replaygain/preampWithRG", 0.0).toDouble() * 10.0));
-    m_rgPreampWithoutRG->setValue(qRound(rgs.value("replaygain/preampWithoutRG", 0.0).toDouble() * 10.0));
-
-    auto *rgSaveBtn = new QPushButton("Save ReplayGain settings");
-    rgForm->addRow(rgSaveBtn);
-    connect(rgSaveBtn, &QPushButton::clicked, this, [this]{
-        QSettings s("MusicPlayer", "musicplayer");
-        s.setValue("replaygain/mode", m_rgModeCombo->currentData().toString());
-        s.setValue("replaygain/preampWithRG",    m_rgPreampWithRG->value() / 10.0);
-        s.setValue("replaygain/preampWithoutRG", m_rgPreampWithoutRG->value() / 10.0);
-        emit replayGainSettingsChanged();
-    });
-
-    vbox->addWidget(rgGroup);
-
-    auto *statusBarGroup = new QGroupBox("Status bar");
-    auto *statusBarVbox  = new QVBoxLayout(statusBarGroup);
-
-    m_showStatusBarCheck = new QCheckBox(
-        "Show status bar (playback state, time, format, ReplayGain)");
-    QSettings sbs("MusicPlayer", "musicplayer");
-    m_showStatusBarCheck->setChecked(sbs.value("statusbar/visible", true).toBool());
-    statusBarVbox->addWidget(m_showStatusBarCheck);
-
-    auto *statusBarSaveBtn = new QPushButton("Save status bar setting");
-    statusBarVbox->addWidget(statusBarSaveBtn);
-    connect(statusBarSaveBtn, &QPushButton::clicked, this, [this]{
-        QSettings s("MusicPlayer", "musicplayer");
-        s.setValue("statusbar/visible", m_showStatusBarCheck->isChecked());
-        emit statusBarSettingsChanged();
-    });
-
-    vbox->addWidget(statusBarGroup);
-
-    auto *keyNavGroup = new QGroupBox("Keyboard navigation");
-    auto *keyNavVbox  = new QVBoxLayout(keyNavGroup);
-
-    keyNavVbox->addWidget(new QLabel("Pressing Enter on a focused album:"));
-
-    m_browserEnterActionCombo = new QComboBox;
-    m_browserEnterActionCombo->addItem("Load && play (like double-click)", "playAndLoad");
-    m_browserEnterActionCombo->addItem("Load only (like single-click)",    "loadOnly");
-    m_browserEnterActionCombo->addItem("Append to playlist",               "append");
-    keyNavVbox->addWidget(m_browserEnterActionCombo);
-
-    QSettings kns("MusicPlayer", "musicplayer");
-    QString savedAction = kns.value("browser/enterAction", "playAndLoad").toString();
-    int actionIdx = m_browserEnterActionCombo->findData(savedAction);
-    m_browserEnterActionCombo->setCurrentIndex(actionIdx >= 0 ? actionIdx : 0);
-
-    auto *keyNavSaveBtn = new QPushButton("Save keyboard navigation setting");
-    keyNavVbox->addWidget(keyNavSaveBtn);
-    connect(keyNavSaveBtn, &QPushButton::clicked, this, [this]{
-        QSettings s("MusicPlayer", "musicplayer");
-        s.setValue("browser/enterAction", m_browserEnterActionCombo->currentData().toString());
-    });
-
-    vbox->addWidget(keyNavGroup);
-    vbox->addStretch();
-    m_stack->addWidget(page);
-    // ── Connections ──────────────────────────────────────────────────────────
-    connect(chooseFolderBtn, &QPushButton::clicked, this, [this]{
-        QString dir = QFileDialog::getExistingDirectory(
-            this, "Choose Music Folder",
-            QStandardPaths::writableLocation(QStandardPaths::MusicLocation));
-        if (dir.isEmpty()) return;
-        QSettings s("MusicPlayer", "musicplayer");
-        s.setValue("library/folder", dir);
-        m_libraryFolderLabel->setText(dir);
-        emit hardScanRequested(dir);
-    });
-
-    connect(hardBtn, &QPushButton::clicked, this, [this]{
-        QSettings s("MusicPlayer", "musicplayer");
-        QString folder = s.value("library/folder", "").toString();
-        if (folder.isEmpty()) {
-            QMessageBox::warning(this, "No folder set",
-                                 "Please choose a library folder first.");
-            return;
-        }
-        emit hardScanRequested(folder);
-    });
-
-    connect(softBtn, &QPushButton::clicked, this, [this]{
-        QSettings s("MusicPlayer", "musicplayer");
-        QString folder = s.value("library/folder", "").toString();
-        if (folder.isEmpty()) {
-            QMessageBox::warning(this, "No folder set",
-                                 "Please choose a library folder first.");
-            return;
-        }
-        emit softScanRequested(folder);
-    });
-}
 void SettingsWindow::setScanStatus(const QString &msg)
 {
     if (m_libraryScanStatusLabel)
@@ -1055,6 +1060,7 @@ void SettingsWindow::setScanProgress(const QString &msg)
     if (m_libraryScanStatusLabel)
         m_libraryScanStatusLabel->setText(msg);
 }
+
 void SettingsWindow::buildShortcutsPage()
 {
     auto *page = new QWidget;
@@ -1098,27 +1104,21 @@ void SettingsWindow::buildShortcutsPage()
         addShortcutRow(addActionCombo->currentData().toString(), QString(), false);
     });
 
-    auto *buttons = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Apply |
-        QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults);
+    // ── Restore defaults ────────────────────────────────────────────────────
+    // Rebuilds the table from hardcoded defaults in the UI only; nothing is
+    // written to disk until the dialog's global Apply/OK is clicked.
+    auto *restoreRow = new QHBoxLayout;
+    restoreRow->addStretch();
+    auto *restoreBtn = new QPushButton("Restore Default Shortcuts");
+    restoreRow->addWidget(restoreBtn);
+    vbox->addLayout(restoreRow);
 
-    connect(buttons, &QDialogButtonBox::accepted, this, [this] {
-        saveShortcutSettings();
-        emit shortcutsChanged();
-        accept();
-    });
-    connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this] {
-        saveShortcutSettings();
-        emit shortcutsChanged();
-    });
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, this, [this] {
+    connect(restoreBtn, &QPushButton::clicked, this, [this] {
         m_shortcutTable->setRowCount(0);
         for (const ShortcutDef &def : GlobalShortcutManager::definitions())
             addShortcutRow(def.id, def.defaultKey, def.defaultGlobal);
     });
 
-    vbox->addWidget(buttons);
     m_stack->addWidget(page);
 }
 
