@@ -38,6 +38,7 @@ A foobar2000-like music player for Linux.
 * [x] Refresh library
 * [x] Scroll bar on album artist view (only loads correctly when playing a track for the first time)
 * [x] Centred text on album view grid
+* [ ] Redesign settings
 - [ ] Shortcuts
 	* [x] Global
 	* [x] Make new ones
@@ -46,6 +47,7 @@ A foobar2000-like music player for Linux.
 - [ ] Playlist
 	* [x] Draggable selection
 	* [x] Remove songs
+	* [ ] Selection is effectively as tracks play in playlist, selection should stay still
 	- [ ] View and change tags
 	- [ ] Custom grouping
 	- [ ] Right-click -> copy (path, name, artist, album artist)
@@ -55,9 +57,14 @@ A foobar2000-like music player for Linux.
 - [ ] Browser is weird (views other than albumartist don't always work)
 - [ ] When clicking on an album to see it while currently in a playlist, make a copy of current playlist, allow restoration of that playlist
 - [ ] Before album art is loaded, the selection is displayed with a white border, keep that border once albums are loaded and use it to represent select in album browser
+- [ ] Progress bar make smoother with short tracks.
 
 ### Short-Term
+- [ ] Support for albumtitle and title - for example when the album is "Live at the Royal Albert Hall" every track does not need (Live at the Royal Albert Hall) appended
+- [ ] Make text in brackets grey
 - [ ] Change album sort order incoming tracks
+- [ ] Add ability to tag with a abbrivated album name
+- [ ] Ability to (re)scan specific folders
 * [ ] replaygain
 	* [x] Reading
 	* [ ] Scanning

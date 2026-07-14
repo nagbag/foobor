@@ -129,6 +129,7 @@ private:
 
     QCheckBox      *m_groupVariantsCheck  = nullptr;
     QComboBox      *m_variantPrimaryCombo = nullptr;
+    QComboBox      *m_variantDefaultCombo = nullptr;
 
     QDoubleSpinBox *m_volMin = nullptr;
     QDoubleSpinBox *m_volMax = nullptr;

@@ -111,14 +111,24 @@ public:
     QList<Album> albumsRecentlyReleased(int limit = 100);
 
     struct AlbumGroup {
-        Album        primary;
-        QList<Album> variants;
+        Album        primary;          // determines this group's position/sort order only
+        Album        defaultVariant;   // the variant whose art/title/year/tracks are shown — everything but position
+        QList<Album> variants;         // always sorted oldest → newest release
     };
 
-    QList<AlbumGroup> albumGroupsByArtist(int artistId, const QStringList &suffixes, bool preferFirstRelease = false);
-    QList<AlbumGroup> albumGroupsByFieldSelection(const QMap<QString,QString> &fieldValues, const QStringList &suffixes, bool preferFirstRelease = false);
-    QList<AlbumGroup> albumGroupsRecentlyAdded(const QStringList &suffixes, bool preferFirstRelease = false, int limit = 100);
-    QList<AlbumGroup> albumGroupsRecentlyReleased(const QStringList &suffixes, bool preferFirstRelease = false, int limit = 100);
+    QList<AlbumGroup> albumGroupsByArtist(int artistId, const QStringList &suffixes,
+                                          bool preferFirstRelease = false,
+                                          bool preferFirstDefault = false);
+    QList<AlbumGroup> albumGroupsByFieldSelection(const QMap<QString,QString> &fieldValues,
+                                                  const QStringList &suffixes,
+                                                  bool preferFirstRelease = false,
+                                                  bool preferFirstDefault = false);
+    QList<AlbumGroup> albumGroupsRecentlyAdded(const QStringList &suffixes,
+                                               bool preferFirstRelease = false,
+                                               bool preferFirstDefault = false, int limit = 100);
+    QList<AlbumGroup> albumGroupsRecentlyReleased(const QStringList &suffixes,
+                                                  bool preferFirstRelease = false,
+                                                  bool preferFirstDefault = false, int limit = 100);
 
     struct FeaturedCredit {
         QString personName;

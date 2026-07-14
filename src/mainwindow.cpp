@@ -253,6 +253,12 @@ static bool loadPreferFirstRelease()
     return s.value("library/variantPrimary", "last").toString() == "first";
 }
 
+static bool loadPreferFirstDefault()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    return s.value("library/variantDefault", "last").toString() == "first";
+}
+
 MainWindow::~MainWindow()
 {
     m_scanThread->quit();
@@ -595,11 +601,15 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
     QList<QPair<int, QString>> toLoad;
 
     for (const Database::AlbumGroup &group : groups) {
-        const Album &primary = group.primary;
+        // The tile's identity (id/art/title/year) comes from defaultVariant,
+        // not primary — primary only decided this group's position in
+        // 'groups', which Database has already applied before we get here.
+        // Position and "what's shown" are otherwise fully independent.
+        const Album &display = group.defaultVariant;
 
         // Store variants (even if only one — simplifies click handling)
-        m_albumVariants[primary.id] = group.variants;
-        m_selectedVariant[primary.id] = primary.id;  // default = primary
+        m_albumVariants[display.id] = group.variants;
+        m_selectedVariant[display.id] = display.id;  // starts on the configured default; right-click can override
 
         auto *cell = new QWidget(m_albumGrid);
         auto *vbox = new QVBoxLayout(cell);
@@ -610,7 +620,7 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
         artButton->setFixedSize(120, 120);
         artButton->setFlat(true);
         artButton->setText("♪");
-        artButton->setProperty("albumId", primary.id);
+        artButton->setProperty("albumId", display.id);
         artButton->setProperty("hasVariants", group.variants.size() > 1);
         // ClickFocus, not StrongFocus: still focusable by mouse click and by
         // our own setFocus() calls (arrow keys, type-ahead, Tab redirection),
@@ -621,25 +631,25 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
 
         QObject::connect(artButton, &QPushButton::clicked,
                          this, &MainWindow::onAlbumClicked);
-        m_albumButtons[primary.id] = artButton;
+        m_albumButtons[display.id] = artButton;
         m_albumButtonOrder << artButton;
 
-        if (!primary.artPath.isEmpty())
-            toLoad.append({primary.id, primary.artPath});
+        if (!display.artPath.isEmpty())
+            toLoad.append({display.id, display.artPath});
 
         // Show a small "v" badge in the title if variants exist
-        QString displayTitle = primary.title;
+        QString displayTitle = display.title;
 
         auto *titleLabel = new QLabel(displayTitle, cell);
         titleLabel->setAlignment(Qt::AlignCenter);
         titleLabel->setWordWrap(true);
         titleLabel->setFixedWidth(120);
-        m_albumTitleLabels[primary.id] = titleLabel;
+        m_albumTitleLabels[display.id] = titleLabel;
 
-        auto *yearLabel = new QLabel(primary.year ? QString::number(primary.year) : "", cell);
+        auto *yearLabel = new QLabel(display.year ? QString::number(display.year) : "", cell);
         yearLabel->setAlignment(Qt::AlignCenter);
         yearLabel->setStyleSheet("color:#888; font-size:11px;");
-        m_albumYearLabels[primary.id] = yearLabel;
+        m_albumYearLabels[display.id] = yearLabel;
 
         // Small variant indicator
         if (group.variants.size() > 1) {
@@ -794,19 +804,20 @@ void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> f
 
     QStringList suffixes           = loadVariantSuffixes();
     bool        preferFirstRelease = loadPreferFirstRelease();
+    bool        preferFirstDefault = loadPreferFirstDefault();
 
     if (summaryId == 0 || (summaryId < 0 && fieldValues.isEmpty())) {
-        loadAlbumCovers(m_db->albumGroupsByArtist(-1, suffixes, preferFirstRelease));
+        loadAlbumCovers(m_db->albumGroupsByArtist(-1, suffixes, preferFirstRelease, preferFirstDefault));
         m_artistInfoWidget->setVisible(false);
         return;
     }
     if (summaryId == 1) {
-        loadAlbumCovers(m_db->albumGroupsRecentlyAdded(suffixes, preferFirstRelease));
+        loadAlbumCovers(m_db->albumGroupsRecentlyAdded(suffixes, preferFirstRelease, preferFirstDefault));
         m_artistInfoWidget->setVisible(false);
         return;
     }
     if (summaryId == 2) {
-        loadAlbumCovers(m_db->albumGroupsRecentlyReleased(suffixes, preferFirstRelease));
+        loadAlbumCovers(m_db->albumGroupsRecentlyReleased(suffixes, preferFirstRelease, preferFirstDefault));
         m_artistInfoWidget->setVisible(false);
         return;
     }
@@ -815,7 +826,7 @@ void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> f
     for (auto it = fieldValues.constBegin(); it != fieldValues.constEnd(); ++it)
         dbMap[BrowserWidget::fieldName(it.key())] = it.value();
 
-    loadAlbumCovers(m_db->albumGroupsByFieldSelection(dbMap, suffixes, preferFirstRelease));
+    loadAlbumCovers(m_db->albumGroupsByFieldSelection(dbMap, suffixes, preferFirstRelease, preferFirstDefault));
 
     // Show band info panel only when browsing by album artist
     QString artistName = fieldValues.value(BrowserWidget::Field::AlbumArtist);

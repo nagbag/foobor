@@ -857,14 +857,16 @@ static QString stripVariantSuffixes(const QString &title, const QStringList &suf
 
 static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
                                                const QStringList &suffixes,
-                                               bool preferFirstRelease)
+                                               bool preferFirstRelease,
+                                               bool preferFirstDefault)
 {
     if (suffixes.isEmpty()) {
         // No grouping — every album is its own group
         QList<Database::AlbumGroup> groups;
         for (const Album &a : albums) {
             Database::AlbumGroup g;
-            g.primary = a;
+            g.primary        = a;
+            g.defaultVariant = a;
             g.variants << a;
             groups << g;
         }
@@ -875,7 +877,7 @@ static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
 
     // Map (artistId, strippedTitle) → variants seen so far, each tagged with
     // its position in the caller's already-sorted 'albums' list (year DESC,
-    // folder_creation_date DESC — whatever that query's "order" means).
+    // folder_creation_date DESC — whatever that particular query's order means).
     QList<QPair<QString, QList<IndexedAlbum>>> ordered;
     QMap<QString, int> keyToIndex;
 
@@ -890,36 +892,52 @@ static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
         ordered[keyToIndex[key]].second << IndexedAlbum{a, i};
     }
 
-    // Pair each group with the original index of whichever variant becomes
-    // primary, so the group takes that variant's rightful place in the
-    // caller's ordering instead of whichever variant was scanned first.
+    // Canonical release order for a group's variants: known years ascending
+    // (oldest → newest), unknown years last, ties broken by shortest title
+    // then alphabetical. This is what the right-click menu displays, and
+    // it's also what primary/defaultVariant get picked from below — so
+    // "first" always means the same thing everywhere: earliest known release.
+    auto releaseOrderLess = [](const IndexedAlbum &a, const IndexedAlbum &b) {
+        bool aKnown = a.album.year > 0, bKnown = b.album.year > 0;
+        if (aKnown != bKnown) return aKnown;
+        if (aKnown && a.album.year != b.album.year)
+            return a.album.year < b.album.year;
+        if (a.album.title.length() != b.album.title.length())
+            return a.album.title.length() < b.album.title.length();
+        return a.album.title < b.album.title;
+    };
+
+    // From a list already sorted by releaseOrderLess, pick the earliest
+    // (preferFirst=true) or latest (preferFirst=false) variant that actually
+    // has a known year — falling back to the plain first/last element only
+    // if every variant in the group has an unknown year.
+    auto pickByRelease = [](const QList<IndexedAlbum> &sorted, bool preferFirst) -> const IndexedAlbum& {
+        if (preferFirst) return sorted.first();
+        for (int i = sorted.size() - 1; i >= 0; --i)
+            if (sorted[i].album.year > 0) return sorted[i];
+        return sorted.last();
+    };
+
     QList<QPair<int, Database::AlbumGroup>> positioned;
 
     for (auto &pair : ordered) {
         QList<IndexedAlbum> &members = pair.second;
+        std::sort(members.begin(), members.end(), releaseOrderLess);
 
-        // Choose the primary variant by release year: earliest for "first",
-        // latest for "last". A variant with no year (0) never outranks one
-        // that has a year. Equal/unknown years fall back to shortest title,
-        // then alphabetical — the old heuristic, now just a tiebreak.
-        std::sort(members.begin(), members.end(),
-                  [preferFirstRelease](const IndexedAlbum &a, const IndexedAlbum &b) {
-                      bool aKnown = a.album.year > 0, bKnown = b.album.year > 0;
-                      if (aKnown != bKnown) return aKnown;
-                      if (aKnown && a.album.year != b.album.year)
-                          return preferFirstRelease ? a.album.year < b.album.year
-                                                    : a.album.year > b.album.year;
-                      if (a.album.title.length() != b.album.title.length())
-                          return a.album.title.length() < b.album.title.length();
-                      return a.album.title < b.album.title;
-                  });
+        const IndexedAlbum &primaryVariant = pickByRelease(members, preferFirstRelease);
+        const IndexedAlbum &defaultVariant = pickByRelease(members, preferFirstDefault);
 
         Database::AlbumGroup g;
-        g.primary = members.first().album;   // id, title, art, year — all one variant
+        g.primary        = primaryVariant.album;
+        g.defaultVariant = defaultVariant.album;
         for (const IndexedAlbum &ia : members)
             g.variants << ia.album;
 
-        positioned << qMakePair(members.first().index, g);
+        // The group's slot in the grid follows wherever its primary variant
+        // ranked in the caller's original sorted list — entirely independent
+        // of preferFirstDefault, so changing "default variant" never moves
+        // the tile.
+        positioned << qMakePair(primaryVariant.index, g);
     }
 
     std::sort(positioned.begin(), positioned.end(),
@@ -936,26 +954,27 @@ static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
 
 QList<Database::AlbumGroup> Database::albumGroupsByArtist(int artistId,
                                                           const QStringList &suffixes,
-                                                          bool preferFirstRelease)
+                                                          bool preferFirstRelease,
+                                                          bool preferFirstDefault)
 {
-    return groupAlbums(albumsByArtist(artistId), suffixes, preferFirstRelease);
+    return groupAlbums(albumsByArtist(artistId), suffixes, preferFirstRelease, preferFirstDefault);
 }
 
 QList<Database::AlbumGroup> Database::albumGroupsByFieldSelection(
     const QMap<QString,QString> &fieldValues, const QStringList &suffixes,
-    bool preferFirstRelease)
+    bool preferFirstRelease, bool preferFirstDefault)
 {
-    return groupAlbums(albumsByFieldSelection(fieldValues), suffixes, preferFirstRelease);
+    return groupAlbums(albumsByFieldSelection(fieldValues), suffixes, preferFirstRelease, preferFirstDefault);
 }
 
 QList<Database::AlbumGroup> Database::albumGroupsRecentlyAdded(
-    const QStringList &suffixes, bool preferFirstRelease, int limit)
+    const QStringList &suffixes, bool preferFirstRelease, bool preferFirstDefault, int limit)
 {
-    return groupAlbums(albumsRecentlyAdded(limit), suffixes, preferFirstRelease);
+    return groupAlbums(albumsRecentlyAdded(limit), suffixes, preferFirstRelease, preferFirstDefault);
 }
 
 QList<Database::AlbumGroup> Database::albumGroupsRecentlyReleased(
-    const QStringList &suffixes, bool preferFirstRelease, int limit)
+    const QStringList &suffixes, bool preferFirstRelease, bool preferFirstDefault, int limit)
 {
-    return groupAlbums(albumsRecentlyReleased(limit), suffixes, preferFirstRelease);
+    return groupAlbums(albumsRecentlyReleased(limit), suffixes, preferFirstRelease, preferFirstDefault);
 }

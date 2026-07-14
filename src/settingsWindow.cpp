@@ -807,11 +807,27 @@ void SettingsWindow::buildLibraryPage()
     suffixVbox->addLayout(primaryRow);
 
     auto *primaryHint = new QLabel(
-        "Which variant's year and art represent the group, and where it sorts — "
-        "e.g. a remaster shows at its original release date instead of the reissue date.");
+        "Only affects sort position — e.g. lets a remaster slot in at its original "
+        "release date instead of the reissue date. What's actually shown and played "
+        "is controlled by \"Default variant\" below.");
     primaryHint->setWordWrap(true);
     primaryHint->setStyleSheet("color: #888; font-size: 11px;");
     suffixVbox->addWidget(primaryHint);
+
+    auto *defaultRow = new QHBoxLayout;
+    defaultRow->addWidget(new QLabel("Default variant (shown and played):"));
+    m_variantDefaultCombo = new QComboBox;
+    m_variantDefaultCombo->addItem("First (original) release",   "first");
+    m_variantDefaultCombo->addItem("Last (most recent) release",  "last");
+    defaultRow->addWidget(m_variantDefaultCombo, 1);
+    suffixVbox->addLayout(defaultRow);
+
+    auto *defaultHint = new QLabel(
+        "Which variant's art, title, year, and tracks actually show and play — "
+        "independent of where it's positioned above. Right-click an album any time to switch.");
+    defaultHint->setWordWrap(true);
+    defaultHint->setStyleSheet("color: #888; font-size: 11px;");
+    suffixVbox->addWidget(defaultHint);
 
     auto *suffixHint = new QLabel(
         "One suffix per line. Albums whose titles differ only by these suffixes "
@@ -833,9 +849,14 @@ void SettingsWindow::buildLibraryPage()
     int primaryIdx = m_variantPrimaryCombo->findData(qs.value("library/variantPrimary", "last").toString());
     m_variantPrimaryCombo->setCurrentIndex(primaryIdx >= 0 ? primaryIdx : 0);
 
+    int defaultIdx = m_variantDefaultCombo->findData(
+        qs.value("library/variantDefault", "last").toString());
+    m_variantDefaultCombo->setCurrentIndex(defaultIdx >= 0 ? defaultIdx : 0);
+
     auto updateVariantSubControls = [this](bool enabled){
         m_variantPrimaryCombo->setEnabled(enabled);
         m_suffixEdit->setEnabled(enabled);
+        m_variantDefaultCombo->setEnabled(enabled);
     };
     updateVariantSubControls(m_groupVariantsCheck->isChecked());
     connect(m_groupVariantsCheck, &QCheckBox::toggled, this, updateVariantSubControls);
@@ -847,6 +868,7 @@ void SettingsWindow::buildLibraryPage()
         s.setValue("library/variantSuffixes", m_suffixEdit->toPlainText());
         s.setValue("library/groupVariants", m_groupVariantsCheck->isChecked());
         s.setValue("library/variantPrimary", m_variantPrimaryCombo->currentData().toString());
+        s.setValue("library/variantDefault", m_variantDefaultCombo->currentData().toString());
         emit variantGroupingSettingsChanged();
     });
 
