@@ -38,7 +38,7 @@ A foobar2000-like music player for Linux.
 * [x] Refresh library
 * [x] Scroll bar on album artist view (only loads correctly when playing a track for the first time)
 * [x] Centred text on album view grid
-* [ ] Redesign settings
+* [x] Redesign settings
 - [ ] Shortcuts
 	* [x] Global
 	* [x] Make new ones
