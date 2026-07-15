@@ -67,6 +67,10 @@ signals:
     // track index, m_entries.size() means append).
     void albumDroppedAt(int albumId, int atTrackIndex);
 
+    // Same, but for a multi-album rubber-band selection dragged from the
+    // album grid. albumIds is already in on-screen order.
+    void albumsDroppedAt(QList<int> albumIds, int atTrackIndex);
+
 public slots:
     void updateEntryTags(int index, QHash<QString,QString> tags);
     void invertSelection();

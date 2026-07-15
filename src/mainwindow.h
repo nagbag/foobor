@@ -30,6 +30,8 @@
 #include <QSplitter>
 #include <QMap>
 #include <QElapsedTimer>
+#include <QSet>
+#include <QRubberBand>
 
 class MainWindow : public QMainWindow
 {
@@ -69,6 +71,8 @@ private:
 
     QList<PlaylistEntry> albumEntries(int albumId);
     void selectAlbumButton(int albumId);
+    void setAlbumSelection(const QSet<int> &albumIds);
+    void clearAlbumSelection();
 
     // Browser helpers
     void refreshBrowserData();
@@ -124,10 +128,17 @@ private:
     bool  m_seekBarBeingDragged  = false;
 
     // Album selection / drag state
-    int      m_selectedAlbumId   = -1;
+    QSet<int> m_selectedAlbumIds;
     QPoint   m_dragStartPos;
     int      m_dragAlbumId       = -1;
     bool     m_dragInProgress    = false;
+
+    // Rubber-band multi-select over empty space in the album panel
+    QWidget     *m_albumScrollContents    = nullptr;
+    QRubberBand *m_albumRubberBand        = nullptr;
+    QPoint       m_albumRubberBandOrigin;
+    bool         m_albumRubberBandPending = false;
+    bool         m_albumRubberBandActive  = false;
 
     // Transport bar widgets
     QPushButton *m_playPauseButton;

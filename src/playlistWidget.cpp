@@ -22,6 +22,7 @@
 
 // Mime type we accept from the album grid
 static const char *kAlbumMime = "application/x-albumid";
+static const char *kAlbumsMime = "application/x-albumids";
 static const char *kInternalMime = "application/x-playlist-rows";
 
 PlaylistWidget::PlaylistWidget(QWidget *parent)
@@ -349,7 +350,8 @@ void PlaylistWidget::saveHeaderState()
 
 void PlaylistWidget::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (event->mimeData()->hasFormat(kAlbumMime) || event->mimeData()->hasFormat(kInternalMime)) {
+    if (event->mimeData()->hasFormat(kAlbumMime) || event->mimeData()->hasFormat(kAlbumsMime)
+        || event->mimeData()->hasFormat(kInternalMime)) {
         event->acceptProposedAction();
         m_dropIndicatorIndex = dropTrackIndex(event->pos());
         viewport()->update();
@@ -360,7 +362,8 @@ void PlaylistWidget::dragEnterEvent(QDragEnterEvent *event)
 
 void PlaylistWidget::dragMoveEvent(QDragMoveEvent *event)
 {
-    if (event->mimeData()->hasFormat(kAlbumMime) || event->mimeData()->hasFormat(kInternalMime)) {
+    if (event->mimeData()->hasFormat(kAlbumMime) || event->mimeData()->hasFormat(kAlbumsMime)
+        || event->mimeData()->hasFormat(kInternalMime)) {
         event->acceptProposedAction();
         int idx = dropTrackIndex(event->pos());
         if (idx != m_dropIndicatorIndex) {
@@ -397,6 +400,22 @@ void PlaylistWidget::dropEvent(QDropEvent *event)
         return;
     }
 
+    if (event->mimeData()->hasFormat(kAlbumsMime)) {
+        m_dropIndicatorIndex = -1;
+        viewport()->update();
+
+        QByteArray data = event->mimeData()->data(kAlbumsMime);
+        QDataStream stream(data);
+        QList<int> albumIds;
+        stream >> albumIds;
+
+        int trackIdx = dropTrackIndex(event->pos());
+        event->acceptProposedAction();
+
+        emit albumsDroppedAt(albumIds, trackIdx);
+        return;
+    }
+
     if (!event->mimeData()->hasFormat(kAlbumMime)) {
         QTreeWidget::dropEvent(event);
         return;
@@ -404,11 +423,6 @@ void PlaylistWidget::dropEvent(QDropEvent *event)
 
     m_dropIndicatorIndex = -1;
     viewport()->update();
-
-    // The actual track insertion is handled by MainWindow which owns the DB.
-    // We re-emit the drop information via a custom signal carried through
-    // the mime data. MainWindow connects to albumDropped (declared below).
-    // --- simpler approach: let MainWindow connect to a signal we emit here.
 
     bool ok = false;
     int albumId = event->mimeData()->data(kAlbumMime).toInt(&ok);

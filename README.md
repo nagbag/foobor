@@ -39,6 +39,8 @@ A foobar2000-like music player for Linux.
 * [x] Scroll bar on album artist view (only loads correctly when playing a track for the first time)
 * [x] Centred text on album view grid
 * [x] Redesign settings
+* [x] Volume is too loud
+* [x] Album art load times
 - [ ] Shortcuts
 	* [x] Global
 	* [x] Make new ones
@@ -51,12 +53,13 @@ A foobar2000-like music player for Linux.
 	- [ ] View and change tags
 	- [ ] Custom grouping
 	- [ ] Right-click -> copy (path, name, artist, album artist)
-* [x] Volume is too loud
-* [x] Album art load times
-* [ ] Need a now playing icon for the columms
-- [ ] Browser is weird (views other than albumartist don't always work)
-- [ ] When clicking on an album to see it while currently in a playlist, make a copy of current playlist, allow restoration of that playlist
-- [ ] Before album art is loaded, the selection is displayed with a white border, keep that border once albums are loaded and use it to represent select in album browser
+	* [ ] Need a now playing icon for the columms
+	* [ ] When clicking on an album to see it while currently in a playlist, make a copy of current playlist, allow restoration of that playlist
+* [ ] Browser
+	* [ ] Make single-clicking an album replacing a playlist a toggle-able setting
+	- [ ] Browser is weird (views other than albumartist don't always work)
+	- [ ] Before album art is loaded, the selection is displayed with a white border, keep that border once albums are loaded and use it to represent select in album browser
+	- [ ] Currently, the settings to have a default verison of an album is for all types (Remastered, Deuluxe) - shoud make it so that there can be rules (if Remastered, that is default, if deluxe, original verison is default)
 - [ ] Progress bar make smoother with short tracks.
 
 ### Short-Term
