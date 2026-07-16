@@ -39,6 +39,9 @@ add_executable(musicplayer
     src/browserwidget.cpp src/browserwidget.h
     src/artistinfowidget.cpp src/artistinfowidget.h
     src/globalshortcutmanager.h src/globalshortcutmanager.cpp
+    src/albumlistmodel.cpp src/albumlistmodel.h
+    src/albumtiledelegate.cpp src/albumtiledelegate.h
+    src/albumgridview.cpp src/albumgridview.h
 )
 
 target_include_directories(musicplayer PRIVATE

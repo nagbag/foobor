@@ -170,6 +170,11 @@ void SettingsWindow::saveAllSettings()
     // QSettings key fresh each time Enter is pressed on an album)
     s.setValue("browser/enterAction", m_browserEnterActionCombo->currentData().toString());
 
+    // Library — album browsing (no signal: MainWindow/AlbumGridView re-read
+    // these QSettings keys fresh at click-time / drag-time)
+    s.setValue("browser/singleClickLoadsPlaylist", m_singleClickLoadsPlaylistCheck->isChecked());
+    s.setValue("browser/multiAlbumOrder", m_multiAlbumOrderCombo->currentData().toString());
+
     // Shortcuts
     saveShortcutSettings();
     emit shortcutsChanged();
@@ -801,6 +806,31 @@ void SettingsWindow::buildLibraryPage()
     statusBarVbox->addWidget(m_showStatusBarCheck);
 
     vbox->addWidget(statusBarGroup);
+
+    auto *albumBrowseGroup = new QGroupBox("Album Browsing");
+    auto *albumBrowseVbox  = new QVBoxLayout(albumBrowseGroup);
+
+    m_singleClickLoadsPlaylistCheck = new QCheckBox("Single-click loads album into playlist");
+    QSettings scs("MusicPlayer", "musicplayer");
+    m_singleClickLoadsPlaylistCheck->setChecked(
+        scs.value("browser/singleClickLoadsPlaylist", true).toBool());
+    albumBrowseVbox->addWidget(m_singleClickLoadsPlaylistCheck);
+
+    auto *multiOrderRow = new QHBoxLayout;
+    multiOrderRow->addWidget(new QLabel("When adding multiple albums to the playlist, order by:"));
+    m_multiAlbumOrderCombo = new QComboBox;
+    m_multiAlbumOrderCombo->addItem("On-screen order", "onscreen");
+    m_multiAlbumOrderCombo->addItem("Order selected",  "selectionOrder");
+    m_multiAlbumOrderCombo->addItem("Alphabetical",    "alpha");
+    m_multiAlbumOrderCombo->addItem("Year",            "year");
+    multiOrderRow->addWidget(m_multiAlbumOrderCombo, 1);
+    albumBrowseVbox->addLayout(multiOrderRow);
+
+    QString savedOrder = scs.value("browser/multiAlbumOrder", "year").toString();
+    int orderIdx = m_multiAlbumOrderCombo->findData(savedOrder);
+    m_multiAlbumOrderCombo->setCurrentIndex(orderIdx >= 0 ? orderIdx : 0);
+
+    vbox->addWidget(albumBrowseGroup);
 
     auto *keyNavGroup = new QGroupBox("Keyboard navigation");
     auto *keyNavVbox  = new QVBoxLayout(keyNavGroup);

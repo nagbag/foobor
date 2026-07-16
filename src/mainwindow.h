@@ -14,6 +14,8 @@
 #include "lyricsloader.h"
 #include "lyricswidget.h"
 #include "browserwidget.h"
+#include "albumlistmodel.h"
+#include "albumgridview.h"
 #include "artistinfowidget.h"
 #include "globalshortcutmanager.h"
 
@@ -31,7 +33,6 @@
 #include <QMap>
 #include <QElapsedTimer>
 #include <QSet>
-#include <QRubberBand>
 
 class MainWindow : public QMainWindow
 {
@@ -44,8 +45,8 @@ public:
 private slots:
     void onScanClicked();
     void onRefreshClicked();
-    void onAlbumClicked();
-    void onAlbumDoubleClicked(QPushButton *btn);
+    void onAlbumClicked(const QModelIndex &index);
+    void onAlbumDoubleClicked(const QModelIndex &index);
     void onTrackDoubleClicked(const QString &filePath, int gstIndex);
     void onScanFinished(int added, int updated);
     void onFileScanned(const QString &path);
@@ -70,9 +71,6 @@ private:
     void extractColorPalette(const QPixmap &pixmap);
 
     QList<PlaylistEntry> albumEntries(int albumId);
-    void selectAlbumButton(int albumId);
-    void setAlbumSelection(const QSet<int> &albumIds);
-    void clearAlbumSelection();
 
     // Browser helpers
     void refreshBrowserData();
@@ -111,11 +109,14 @@ private:
     QWidget     *m_albumPanel    = nullptr;
     QWidget     *m_spectrumPanel = nullptr;
     QWidget     *m_playlistPanel = nullptr;
-    QScrollArea *m_albumScroll   = nullptr;
 
     // Browser panel
     BrowserWidget *m_browserWidget    = nullptr;
     QWidget       *m_browserContainer = nullptr;  // the makePanel() frame
+
+    // Album panel
+    AlbumListModel *m_albumModel    = nullptr;
+    AlbumGridView  *m_albumGridView = nullptr;
 
     // Core
     Database  *m_db;
@@ -126,19 +127,6 @@ private:
     // Playback state
     int   m_currentPlaylistRow   = -1;
     bool  m_seekBarBeingDragged  = false;
-
-    // Album selection / drag state
-    QSet<int> m_selectedAlbumIds;
-    QPoint   m_dragStartPos;
-    int      m_dragAlbumId       = -1;
-    bool     m_dragInProgress    = false;
-
-    // Rubber-band multi-select over empty space in the album panel
-    QWidget     *m_albumScrollContents    = nullptr;
-    QRubberBand *m_albumRubberBand        = nullptr;
-    QPoint       m_albumRubberBandOrigin;
-    bool         m_albumRubberBandPending = false;
-    bool         m_albumRubberBandActive  = false;
 
     // Transport bar widgets
     QPushButton *m_playPauseButton;
@@ -161,9 +149,6 @@ private:
     LyricsWidget   *m_lyricsWidget  = nullptr;
     QWidget        *m_lyricsPanel   = nullptr;
 
-    QHash<int, QPushButton*> m_albumButtons;
-    QHash<int, QLabel*> m_albumYearLabels;
-    QHash<int, QLabel*> m_albumTitleLabels;
     PlaylistWidget *m_playlistView;
 
     // Toolbar
@@ -179,20 +164,12 @@ private:
 
     ArtistInfoWidget *m_artistInfoWidget = nullptr;
 
-    QMap<int, QList<Album>> m_albumVariants;    // primaryId → all variants
-    QMap<int, int>          m_selectedVariant;  // primaryId → active variantId
-
-    QList<QPushButton*> m_albumButtonOrder;   // row-major creation order, for arrow-key nav + tab order
-    QString             m_albumTypeaheadBuffer;
-    QElapsedTimer       m_albumTypeaheadTimer;
-
     GlobalShortcutManager *m_shortcutManager = nullptr;
 
     void updateReplayGain();
     bool playlistIsSingleAlbum() const;
 
-    void performAlbumEnterAction(QPushButton *btn);
-    QPushButton *albumZoneEntryButton() const;
+    void performAlbumEnterAction(const QModelIndex &index);
 
     void setupStatusBar();
     void updatePlaybackStateLabel(bool playing);

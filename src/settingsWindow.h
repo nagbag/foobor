@@ -146,6 +146,9 @@ private:
 
     QComboBox *m_browserEnterActionCombo = nullptr;
 
+    QCheckBox *m_singleClickLoadsPlaylistCheck = nullptr;
+    QComboBox *m_multiAlbumOrderCombo          = nullptr;
+
     QComboBox *m_rgModeCombo         = nullptr;
     QSlider   *m_rgPreampWithRG      = nullptr;
     QLabel    *m_rgPreampWithRGLabel = nullptr;

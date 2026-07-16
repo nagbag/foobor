@@ -20,8 +20,7 @@
 #include <QFileDialog>
 #include <QStandardPaths>
 #include <QMessageBox>
-#include <QScrollArea>
-#include <QGridLayout>
+#include <QItemSelectionModel>
 #include <QPixmap>
 #include <QDebug>
 #include <QFrame>
@@ -370,7 +369,6 @@ void MainWindow::setupUi()
     // ── Browser panel ────────────────────────────────────────────────────────
     m_browserWidget = new BrowserWidget(this);
     m_browserWidget->restoreState();
-    m_browserWidget->installEventFilter(this);   // Tab-key zone handling
     m_browserContainer = makePanel("Browser", m_browserWidget, this);
     m_artistAlbumSplit->addWidget(m_browserContainer);
 
@@ -387,30 +385,27 @@ void MainWindow::setupUi()
             });
 
 
-    m_albumScroll = new QScrollArea(this);
-    m_albumScroll->setWidgetResizable(true);
+    m_albumModel    = new AlbumListModel(this);
+    m_albumGridView = new AlbumGridView(this);
+    m_albumGridView->setModel(m_albumModel);
+    m_albumPanel = makePanel("Albums", m_albumGridView, this);
 
-    // Outer container pins the grid to top-left regardless of album count
-    auto *albumScrollContents = new QWidget();
-    m_albumScrollContents = albumScrollContents;
-    auto *albumScrollVBox = new QVBoxLayout(albumScrollContents);
-    albumScrollVBox->setContentsMargins(0, 0, 0, 0);
-    albumScrollVBox->setSpacing(0);
-
-    m_albumGrid = new QWidget();
-    m_albumGridLayout = new QGridLayout(m_albumGrid);
-    m_albumGridLayout->setSpacing(8);
-
-    // Catch clicks/drags on empty space in the album panel: m_albumGrid
-    // covers gaps between buttons (e.g. a half-empty last row), while
-    // m_albumScrollContents covers the blank area below the grid.
-    m_albumScrollContents->installEventFilter(this);
-    m_albumGrid->installEventFilter(this);
-
-    albumScrollVBox->addWidget(m_albumGrid, 0, Qt::AlignTop | Qt::AlignLeft);
-    albumScrollVBox->addStretch(1);
-    m_albumScroll->setWidget(albumScrollContents);
-    m_albumPanel = makePanel("Albums", m_albumScroll, this);
+    connect(m_albumModel, &AlbumListModel::coverNeeded, this, [this](int albumId, QString artPath){
+        QMetaObject::invokeMethod(m_coverLoader, [this, albumId, artPath]{
+            m_coverLoader->loadCovers({{albumId, artPath}});
+        });
+    });
+    connect(m_albumGridView, &QAbstractItemView::clicked,
+            this, &MainWindow::onAlbumClicked);
+    connect(m_albumGridView, &QAbstractItemView::doubleClicked,
+            this, &MainWindow::onAlbumDoubleClicked);
+    connect(m_albumGridView->selectionModel(), &QItemSelectionModel::currentChanged,
+            this, [this](const QModelIndex &current, const QModelIndex &) {
+                if (!current.isValid() || !m_artistInfoWidget->isVisible()) return;
+                m_artistInfoWidget->filterToYear(m_albumModel->activeAlbumAt(current).year);
+            });
+    connect(m_albumGridView, &AlbumGridView::albumEnterActivated,
+            this, &MainWindow::performAlbumEnterAction);
 
     m_artistInfoWidget = new ArtistInfoWidget(this);
     m_artistInfoWidget->setVisible(false);
@@ -443,7 +438,6 @@ void MainWindow::setupUi()
     m_bottomSplit->addWidget(m_lyricsPanel);
 
     m_playlistView  = new PlaylistWidget(this);
-    m_playlistView->installEventFilter(this);   // Tab-key zone handling
     m_playlistPanel = makePanel("Playlist", m_playlistView, this);
     m_bottomSplit->addWidget(m_playlistPanel);
     m_bottomSplit->setStretchFactor(0, 1);
@@ -480,10 +474,6 @@ void MainWindow::setupUi()
     m_spectrumPanel->setStyleSheet(defaultPanelStyle);
     m_lyricsPanel->setStyleSheet(defaultPanelStyle);
     m_playlistPanel->setStyleSheet(defaultPanelStyle);
-    m_albumScroll->setStyleSheet("background: transparent;");
-    m_albumScroll->viewport()->setStyleSheet("background: transparent;");
-    albumScrollContents->setStyleSheet("background: transparent;");
-    m_albumGrid->setStyleSheet("background: transparent;");
 
     // ── Connections ──────────────────────────────────────────────────────────
     // (browser pane connections are wired in connectPane(); nothing needed here)
@@ -505,7 +495,7 @@ void MainWindow::setupUi()
 
     connect(m_playlistView, &PlaylistWidget::albumDroppedAt,
             this, [this](int albumId, int atTrackIndex) {
-                int activeId = m_selectedVariant.value(albumId, albumId);
+                int activeId = m_albumModel->activeVariantIdForAlbumId(albumId);
                 QList<PlaylistEntry> entries = albumEntries(activeId);
                 m_playlistView->insertEntries(entries, atTrackIndex);
                 m_gst->setPlaylist(m_playlistView->filePaths());
@@ -515,10 +505,10 @@ void MainWindow::setupUi()
     connect(m_playlistView, &PlaylistWidget::albumsDroppedAt,
             this, [this](QList<int> albumIds, int atTrackIndex) {
                 QList<PlaylistEntry> entries;
-                for (int albumId : albumIds) {
-                    int activeId = m_selectedVariant.value(albumId, albumId);
-                    entries << albumEntries(activeId);
-                }
+            for (int albumId : albumIds) {
+                int activeId = m_albumModel->activeVariantIdForAlbumId(albumId);
+                entries << albumEntries(activeId);
+            }
                 m_playlistView->insertEntries(entries, atTrackIndex);
                 m_gst->setPlaylist(m_playlistView->filePaths());
                 startTagLoading();
@@ -599,6 +589,12 @@ void MainWindow::setupUi()
             m_spectrumAnalyzer, &SpectrumAnalyzer::onPcmAvailable,
             Qt::QueuedConnection);
 
+    // Tab-zone handling: Browser → Albums → Playlist, and Backtab in
+    // reverse. One widget per zone now instead of N buttons, so the normal
+    // Qt focus chain does this for free — no eventFilter code needed.
+    setTabOrder(m_browserWidget, m_albumGridView);
+    setTabOrder(m_albumGridView, m_playlistView);
+
     setupStatusBar();
     restoreLayout();
 }
@@ -613,91 +609,13 @@ void MainWindow::loadArtists()
 // ---------------------------------------------------------------------------
 void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
 {
-    while (QLayoutItem *item = m_albumGridLayout->takeAt(0)) {
-        delete item->widget();
-        delete item;
-    }
-    m_albumButtons.clear();
-    m_albumButtonOrder.clear();
-    m_albumYearLabels.clear();
-    m_albumTitleLabels.clear();
-    m_albumVariants.clear();
-    m_selectedVariant.clear();
-    m_selectedAlbumIds.clear();
+    m_albumModel->setGroups(groups);
 
-    int row = 0, col = 0;
     QList<QPair<int, QString>> toLoad;
-
     for (const Database::AlbumGroup &group : groups) {
-        // The tile's identity (id/art/title/year) comes from defaultVariant,
-        // not primary — primary only decided this group's position in
-        // 'groups', which Database has already applied before we get here.
-        // Position and "what's shown" are otherwise fully independent.
         const Album &display = group.defaultVariant;
-
-        // Store variants (even if only one — simplifies click handling)
-        m_albumVariants[display.id] = group.variants;
-        m_selectedVariant[display.id] = display.id;  // starts on the configured default; right-click can override
-
-        auto *cell = new QWidget(m_albumGrid);
-        auto *vbox = new QVBoxLayout(cell);
-        vbox->setContentsMargins(4, 4, 4, 4);
-        vbox->setSpacing(4);
-
-        auto *artButton = new QPushButton(cell);
-        artButton->setFixedSize(120, 120);
-        artButton->setFlat(true);
-        artButton->setText("♪");
-        artButton->setProperty("albumId", display.id);
-        artButton->setProperty("hasVariants", group.variants.size() > 1);
-        artButton->setProperty("selected", false);
-        artButton->setStyleSheet(kAlbumButtonStyleSheet);
-        // ClickFocus, not StrongFocus: still focusable by mouse click and by
-        // our own setFocus() calls (arrow keys, type-ahead, Tab redirection),
-        // but excluded from Qt's automatic Tab/Backtab traversal so Tab can't
-        // walk through albums one button at a time.
-        artButton->setFocusPolicy(Qt::ClickFocus);
-        artButton->installEventFilter(this);
-
-        QObject::connect(artButton, &QPushButton::clicked,
-                         this, &MainWindow::onAlbumClicked);
-        m_albumButtons[display.id] = artButton;
-        m_albumButtonOrder << artButton;
-
         if (!display.artPath.isEmpty())
             toLoad.append({display.id, display.artPath});
-
-        // Show a small "v" badge in the title if variants exist
-        QString displayTitle = display.title;
-
-        auto *titleLabel = new QLabel(displayTitle, cell);
-        titleLabel->setAlignment(Qt::AlignCenter);
-        titleLabel->setWordWrap(true);
-        titleLabel->setFixedWidth(120);
-        m_albumTitleLabels[display.id] = titleLabel;
-
-        auto *yearLabel = new QLabel(display.year ? QString::number(display.year) : "", cell);
-        yearLabel->setAlignment(Qt::AlignCenter);
-        yearLabel->setStyleSheet("color:#888; font-size:11px;");
-        m_albumYearLabels[display.id] = yearLabel;
-
-        // Small variant indicator
-        if (group.variants.size() > 1) {
-            auto *variantLabel = new QLabel("⊕ versions", cell);
-            variantLabel->setAlignment(Qt::AlignCenter);
-            variantLabel->setStyleSheet("color:#666; font-size:10px;");
-            vbox->addWidget(artButton);
-            vbox->addWidget(titleLabel);
-            vbox->addWidget(yearLabel);
-            vbox->addWidget(variantLabel);
-        } else {
-            vbox->addWidget(artButton);
-            vbox->addWidget(titleLabel);
-            vbox->addWidget(yearLabel);
-        }
-
-        static_cast<QGridLayout*>(m_albumGridLayout)->addWidget(cell, row, col);
-        if (++col >= kAlbumGridCols) { col = 0; ++row; }
     }
 
     if (!toLoad.isEmpty()) {
@@ -706,74 +624,26 @@ void MainWindow::loadAlbumCovers(const QList<Database::AlbumGroup> &groups)
         });
     }
 }
-// ---------------------------------------------------------------------------
-// Helper: highlight the selected album button and clear the previous one.
-void MainWindow::selectAlbumButton(int albumId)
-{
-    setAlbumSelection({albumId});
-}
 
-// Borders every button whose id is in `ids`, un-borders whatever was
-// selected but isn't anymore, and replaces m_selectedAlbumIds with `ids`.
-// selectAlbumButton() and clearAlbumSelection() are thin wrappers over this.
-void MainWindow::setAlbumSelection(const QSet<int> &ids)
-{
-    for (int id : m_selectedAlbumIds) {
-        if (ids.contains(id)) continue;
-        auto it = m_albumButtons.find(id);
-        if (it == m_albumButtons.end()) continue;
-        QPushButton *btn = it.value();
-        btn->setProperty("selected", false);
-        btn->style()->unpolish(btn);
-        btn->style()->polish(btn);
-    }
-    for (int id : ids) {
-        auto it = m_albumButtons.find(id);
-        if (it == m_albumButtons.end()) continue;
-        QPushButton *btn = it.value();
-        btn->setProperty("selected", true);
-        btn->style()->unpolish(btn);
-        btn->style()->polish(btn);
-    }
-    m_selectedAlbumIds = ids;
-}
-
-void MainWindow::clearAlbumSelection()
-{
-    setAlbumSelection({});
-}
 
 // ---------------------------------------------------------------------------
-// Returns the album button that should receive focus when Tab-ing into the
-// albums zone: the currently selected album if one exists, else the first
-// button in the grid. Used by both the browser→albums and playlist→albums
-// transitions so re-entering the zone lands somewhere sensible.
-QPushButton *MainWindow::albumZoneEntryButton() const
-{
-    if (!m_selectedAlbumIds.isEmpty()) {
-        auto it = m_albumButtons.find(*m_selectedAlbumIds.constBegin());
-        if (it != m_albumButtons.end())
-            return it.value();
-    }
-    return m_albumButtonOrder.isEmpty() ? nullptr : m_albumButtonOrder.first();
-}
-
-// ---------------------------------------------------------------------------
-// Enter-key dispatch for a focused album button. Mirrors click/double-click
+// Enter-key dispatch for the current album. Mirrors click/double-click
 // behaviour but configurable via Settings → Library → Keyboard navigation.
-void MainWindow::performAlbumEnterAction(QPushButton *btn)
+// Not called yet this pass — AlbumGridView doesn't intercept Enter until
+// its keyPressEvent override exists.
+void MainWindow::performAlbumEnterAction(const QModelIndex &index)
 {
+    if (!index.isValid()) return;
+
     QSettings s("MusicPlayer", "musicplayer");
     QString action = s.value("browser/enterAction", "playAndLoad").toString();
 
     if (action == "playAndLoad") {
-        onAlbumDoubleClicked(btn);   // takes the button directly, doesn't rely on sender()
+        onAlbumDoubleClicked(index);
         return;
     }
 
-    int primaryId = btn->property("albumId").toInt();
-    selectAlbumButton(primaryId);
-    int activeId = m_selectedVariant.value(primaryId, primaryId);
+    int activeId = m_albumModel->activeVariantIdAt(index);
     QList<PlaylistEntry> entries = albumEntries(activeId);
 
     if (action == "append") {
@@ -787,11 +657,6 @@ void MainWindow::performAlbumEnterAction(QPushButton *btn)
     m_playlistView->setEntries(entries);
     m_gst->setPlaylist(m_playlistView->filePaths());
     startTagLoading();
-
-    if (m_artistInfoWidget->isVisible()) {
-        int year = m_db->albumById(activeId).year;
-        m_artistInfoWidget->filterToYear(year);
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -900,40 +765,32 @@ void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> f
 }
 
 // ---------------------------------------------------------------------------
-// Single click: select the album visually and load it into the playlist.
-// Does NOT start playback.
-void MainWindow::onAlbumClicked()
+// Single click: load the album into the playlist. Does NOT start playback.
+// Selection (the highlighted border) is handled natively by AlbumGridView's
+// selection model now — this only handles the playlist side effect. No
+// m_dragInProgress guard needed either: Qt's clicked() doesn't fire after a
+// drag the way QPushButton::clicked() used to.
+void MainWindow::onAlbumClicked(const QModelIndex &index)
 {
-    if (m_dragInProgress) return;
-    QPushButton *btn = qobject_cast<QPushButton *>(sender());
-    if (!btn) return;
-    int primaryId = btn->property("albumId").toInt();
+    if (!index.isValid()) return;
 
-    selectAlbumButton(primaryId);
+    QSettings s("MusicPlayer", "musicplayer");
+    if (!s.value("browser/singleClickLoadsPlaylist", true).toBool())
+        return;   // selection itself is handled natively by the selection model
 
-    // Use selected variant (defaults to primary)
-    int activeId = m_selectedVariant.value(primaryId, primaryId);
+    int activeId = m_albumModel->activeVariantIdAt(index);
     QList<PlaylistEntry> entries = albumEntries(activeId);
     m_playlistView->setEntries(entries);
     m_gst->setPlaylist(m_playlistView->filePaths());
     startTagLoading();
-
-    if (m_artistInfoWidget->isVisible()) {
-        int year = m_db->albumById(activeId).year;
-        m_artistInfoWidget->filterToYear(year);
-    }
 }
 
-// Double click: load album and start playing.
 // Double click: load selected album variant and start playing.
-void MainWindow::onAlbumDoubleClicked(QPushButton *btn)
+void MainWindow::onAlbumDoubleClicked(const QModelIndex &index)
 {
-    int primaryId = btn->property("albumId").toInt();
-    selectAlbumButton(primaryId);
+    if (!index.isValid()) return;
 
-    // Look up the active variant (defaults to the primary ID if not modified by right-click)
-    int activeId = m_selectedVariant.value(primaryId, primaryId);
-
+    int activeId = m_albumModel->activeVariantIdAt(index);
     QList<PlaylistEntry> entries = albumEntries(activeId);
     m_playlistView->setEntries(entries);
     m_gst->setPlaylist(m_playlistView->filePaths());
@@ -1145,9 +1002,6 @@ void MainWindow::onPaletteReady(const QHash<QString, QColor> &swatchMap)
     m_seekBar->setStyleSheet(sliderStyle);
     m_volumeSlider->setStyleSheet(sliderStyle);
 
-    m_albumScroll->viewport()->setStyleSheet("background: transparent;");
-    m_albumGrid->setStyleSheet("background: transparent;");
-
     m_settingsWindow->updateSwatches(swatchMap);
     m_bgWidget->setColors(
         swatchMap.value("DarkVibrant"),
@@ -1210,7 +1064,6 @@ void MainWindow::closeEvent(QCloseEvent *event)
     QMainWindow::closeEvent(event);
 }
 
-// ---------------------------------------------------------------------------
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
     // ── Seek bar ────────────────────────────────────────────────────────────
@@ -1230,307 +1083,6 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             m_seekBarBeingDragged = false;
             m_gst->seek(m_seekBar->value());
             return false;
-        }
-    }
-
-    // ── Tab-zone handling: Browser → Albums → Tracks ──────────────────────────
-    if (watched == m_browserWidget && event->type() == QEvent::KeyPress) {
-        auto *ke = static_cast<QKeyEvent*>(event);
-        if (ke->key() == Qt::Key_Tab) {
-            QPushButton *entry = albumZoneEntryButton();
-            if (entry) {
-                entry->setFocus(Qt::TabFocusReason);
-                m_albumScroll->ensureWidgetVisible(entry);
-            }
-            return true;
-        }
-    }
-
-    if (watched == m_playlistView && event->type() == QEvent::KeyPress) {
-        auto *ke = static_cast<QKeyEvent*>(event);
-        if (ke->key() == Qt::Key_Backtab) {
-            QPushButton *entry = albumZoneEntryButton();
-            if (entry) {
-                entry->setFocus(Qt::BacktabFocusReason);
-                m_albumScroll->ensureWidgetVisible(entry);
-            }
-            return true;
-        }
-    }
-
-    // ── Empty space in the album panel: click clears selection, drag does
-    //    rubber-band multi-select ───────────────────────────────────────────
-    if (watched == m_albumScrollContents || watched == m_albumGrid) {
-        auto toContentsPos = [this, watched](const QPoint &p) {
-            if (watched == m_albumScrollContents) return p;
-            return m_albumGrid->mapTo(m_albumScrollContents, p);
-        };
-
-        if (event->type() == QEvent::MouseButtonPress) {
-            QMouseEvent *me = static_cast<QMouseEvent*>(event);
-            if (me->button() == Qt::LeftButton) {
-                m_albumRubberBandOrigin  = toContentsPos(me->pos());
-                m_albumRubberBandPending = true;
-                m_albumRubberBandActive  = false;
-            }
-            return false;
-        }
-
-        if (event->type() == QEvent::MouseMove) {
-            QMouseEvent *me = static_cast<QMouseEvent*>(event);
-            if (m_albumRubberBandPending && (me->buttons() & Qt::LeftButton)) {
-                QPoint pos = toContentsPos(me->pos());
-                if (!m_albumRubberBandActive &&
-                    (pos - m_albumRubberBandOrigin).manhattanLength()
-                        >= QApplication::startDragDistance())
-                {
-                    m_albumRubberBandActive = true;
-                    if (!m_albumRubberBand)
-                        m_albumRubberBand = new QRubberBand(QRubberBand::Rectangle, m_albumScrollContents);
-                    m_albumRubberBand->show();
-                    m_albumRubberBand->raise();
-                }
-                if (m_albumRubberBandActive) {
-                    m_albumRubberBand->setGeometry(
-                        QRect(m_albumRubberBandOrigin, pos).normalized());
-                }
-            }
-            return false;
-        }
-
-        if (event->type() == QEvent::MouseButtonRelease) {
-            QMouseEvent *me = static_cast<QMouseEvent*>(event);
-            if (me->button() == Qt::LeftButton) {
-                if (m_albumRubberBandActive) {
-                    QRect finalRect = m_albumRubberBand->geometry();
-                    m_albumRubberBand->hide();
-
-                    QSet<int> hit;
-                    for (QPushButton *b : m_albumButtonOrder) {
-                        QRect r(b->mapTo(m_albumScrollContents, QPoint(0, 0)), b->size());
-                        if (r.intersects(finalRect))
-                            hit.insert(b->property("albumId").toInt());
-                    }
-                    setAlbumSelection(hit);
-                } else if (m_albumRubberBandPending) {
-                    clearAlbumSelection();   // plain click on empty space
-                }
-            }
-            m_albumRubberBandPending = false;
-            m_albumRubberBandActive  = false;
-            return false;
-        }
-    }
-
-    // ── Album buttons ────────────────────────────────────────────────────────
-    QPushButton *btn = qobject_cast<QPushButton *>(watched);
-    if (btn && btn->property("albumId").isValid()) {
-        const int albumId = btn->property("albumId").toInt();
-
-        if (event->type() == QEvent::KeyPress) {
-            auto *ke = static_cast<QKeyEvent*>(event);
-            int idx = m_albumButtonOrder.indexOf(btn);
-            if (idx < 0) return false;
-
-            auto focusButton = [this](QPushButton *target) {
-                target->setFocus(Qt::OtherFocusReason);
-                m_albumScroll->ensureWidgetVisible(target);
-            };
-
-            switch (ke->key()) {
-            case Qt::Key_Left:
-                if (idx % kAlbumGridCols > 0)
-                    focusButton(m_albumButtonOrder[idx - 1]);
-                return true;
-            case Qt::Key_Right:
-                if (idx % kAlbumGridCols < kAlbumGridCols - 1 && idx + 1 < m_albumButtonOrder.size())
-                    focusButton(m_albumButtonOrder[idx + 1]);
-                return true;
-            case Qt::Key_Up:
-                if (idx - kAlbumGridCols >= 0)
-                    focusButton(m_albumButtonOrder[idx - kAlbumGridCols]);
-                return true;
-            case Qt::Key_Down:
-                if (idx + kAlbumGridCols < m_albumButtonOrder.size())
-                    focusButton(m_albumButtonOrder[idx + kAlbumGridCols]);
-                return true;
-            case Qt::Key_Return:
-            case Qt::Key_Enter:
-                performAlbumEnterAction(btn);
-                return true;
-            case Qt::Key_Tab:
-                // Albums are one Tab-stop, not one-per-button — exit straight
-                // to the playlist regardless of which button currently has focus.
-                m_playlistView->setFocus(Qt::TabFocusReason);
-                return true;
-            case Qt::Key_Backtab:
-                m_browserWidget->setFocus(Qt::BacktabFocusReason);
-                return true;
-            default: {
-                QString text = ke->text();
-                if (text.isEmpty() || !text.at(0).isPrint())
-                    return false;
-
-                if (m_albumTypeaheadTimer.isValid() && m_albumTypeaheadTimer.elapsed() < 1000)
-                    m_albumTypeaheadBuffer += text;
-                else
-                    m_albumTypeaheadBuffer = text;
-                m_albumTypeaheadTimer.restart();
-
-                QString needle = m_albumTypeaheadBuffer.toLower();
-                for (int offset = 1; offset <= m_albumButtonOrder.size(); ++offset) {
-                    int cand = (idx + offset) % m_albumButtonOrder.size();
-                    int candId = m_albumButtonOrder[cand]->property("albumId").toInt();
-                    auto labelIt = m_albumTitleLabels.find(candId);
-                    if (labelIt != m_albumTitleLabels.end() &&
-                        labelIt.value()->text().toLower().startsWith(needle)) {
-                        focusButton(m_albumButtonOrder[cand]);
-                        break;
-                    }
-                }
-                return true;
-            }
-            }
-        }
-
-        if (event->type() == QEvent::MouseButtonPress) {
-            QMouseEvent *me = static_cast<QMouseEvent*>(event);
-            if (me->button() == Qt::LeftButton) {
-                m_dragStartPos  = me->pos();
-                m_dragAlbumId   = albumId;
-                m_dragInProgress = false;
-                QMetaObject::invokeMethod(this, [this, albumId]{
-                    // Don't collapse an existing multi-selection just because
-                    // you pressed on one of its members — that's what lets
-                    // you drag the whole group. A plain click with no drag
-                    // still collapses to just this one, via onAlbumClicked().
-                    if (!(m_selectedAlbumIds.size() > 1 && m_selectedAlbumIds.contains(albumId)))
-                        selectAlbumButton(albumId);
-                }, Qt::QueuedConnection);
-            }
-            return false; // let Qt continue to handle press normally
-        }
-
-        if (event->type() == QEvent::MouseMove) {
-            QMouseEvent *me = static_cast<QMouseEvent*>(event);
-            if ((me->buttons() & Qt::LeftButton) && m_dragAlbumId == albumId) {
-                if (!m_dragInProgress &&
-                    (me->pos() - m_dragStartPos).manhattanLength()
-                        >= QApplication::startDragDistance())
-                {
-                    m_dragInProgress = true;
-
-                    bool multiDrag = m_selectedAlbumIds.size() > 1
-                                     && m_selectedAlbumIds.contains(albumId);
-
-                    auto *mime = new QMimeData;
-                    if (multiDrag) {
-                        // Drag the whole group, in on-screen (row-major) order.
-                        QByteArray payload;
-                        QDataStream stream(&payload, QIODevice::WriteOnly);
-                        QList<int> orderedIds;
-                        for (QPushButton *b : m_albumButtonOrder) {
-                            int id = b->property("albumId").toInt();
-                            if (m_selectedAlbumIds.contains(id))
-                                orderedIds << id;
-                        }
-                        stream << orderedIds;
-                        mime->setData("application/x-albumids", payload);
-                    } else {
-                        mime->setData("application/x-albumid",
-                                      QByteArray::number(albumId));
-                    }
-
-                    // Drag pixmap: use the button's current icon or a plain square
-                    QPixmap dragPm;
-                    if (!btn->icon().isNull())
-                        dragPm = btn->icon().pixmap(64, 64);
-                    else {
-                        dragPm = QPixmap(64, 64);
-                        dragPm.fill(QColor(80, 80, 80));
-                    }
-
-                    auto *drag = new QDrag(btn);
-                    drag->setMimeData(mime);
-                    drag->setPixmap(dragPm);
-                    drag->setHotSpot(QPoint(dragPm.width() / 2, dragPm.height() / 2));
-
-                    drag->exec(Qt::CopyAction);
-                    m_dragInProgress = false;
-                    m_dragAlbumId    = -1;
-                    return true; // swallow the move event
-                }
-            }
-            return false;
-        }
-
-        if (event->type() == QEvent::MouseButtonDblClick) {
-            QMouseEvent *me = static_cast<QMouseEvent*>(event);
-            if (me->button() == Qt::LeftButton) {
-                m_dragAlbumId    = -1;
-                m_dragInProgress = false;
-                onAlbumDoubleClicked(btn);
-                return true;
-            }
-        }
-        if (event->type() == QEvent::ContextMenu) {
-            auto it = m_albumVariants.find(albumId);
-            if (it == m_albumVariants.end() || it.value().size() <= 1)
-                return false;  // no variants — let default context menu (none) through
-
-            QMenu menu(btn);
-
-            // ─── ADD THIS LINE TO FIX THE COLOR ───
-            // This gives it a clean, dark aesthetic that matches your translucent panels
-            menu.setStyleSheet(
-                "QMenu { background-color: #222222; color: #cccccc; border: 1px solid #444444; padding: 4px; }"
-                "QMenu::item { padding: 4px 20px 4px 20px; background: transparent; }"
-                "QMenu::item:selected { background-color: rgba(255, 255, 255, 0.15); color: #ffffff; }"
-                "QMenu::item:disabled { color: #555555; }"
-                "QMenu::separator { height: 1px; background: #444444; margin: 4px 0px; }"
-                );
-            // ──────────────────────────────────────
-
-            menu.addAction("Select Version:")->setEnabled(false);
-            menu.addSeparator();
-
-            int currentVariantId = m_selectedVariant.value(albumId, albumId);
-            for (const Album &variant : it.value()) {
-                QAction *act = menu.addAction(variant.title);
-                act->setCheckable(true);
-                act->setChecked(variant.id == currentVariantId);
-                connect(act, &QAction::triggered, this, [this, albumId, variant]() {
-                    m_selectedVariant[albumId] = variant.id;
-
-                    // Swap button art
-                    auto btnIt = m_albumButtons.find(albumId);
-                    if (btnIt != m_albumButtons.end()) {
-                        QPushButton *b = btnIt.value();
-                        if (!variant.artPath.isEmpty()) {
-                            QMetaObject::invokeMethod(m_coverLoader,
-                                                      [this, albumId, artPath = variant.artPath]{
-                                                          m_coverLoader->loadCovers({{albumId, artPath}});
-                                                      });
-                        } else {
-                            b->setIcon(QIcon());
-                            b->setText("♪");
-                        }
-                    }
-
-                    // Update year label to match selected variant
-                    auto ylIt = m_albumYearLabels.find(albumId);
-                    if (ylIt != m_albumYearLabels.end())
-                        ylIt.value()->setText(variant.year ? QString::number(variant.year) : "");
-                    // Update title label to match selected variant
-                    auto tlIt = m_albumTitleLabels.find(albumId);
-                    if (tlIt != m_albumTitleLabels.end())
-                        tlIt.value()->setText(variant.title);
-                });
-            }
-
-            auto *me = static_cast<QContextMenuEvent*>(event);
-            menu.exec(me->globalPos());
-            return true;
         }
     }
 
@@ -1557,15 +1109,7 @@ void MainWindow::startTagLoading()
 
 void MainWindow::onCoverReady(int albumId, const QImage &image)
 {
-    auto it = m_albumButtons.find(albumId);
-    if (it == m_albumButtons.end()) return;
-    QPushButton *btn = it.value();
-    if (image.isNull()) return;
-    btn->setText("");
-    btn->setIcon(QIcon(QPixmap::fromImage(image)));
-    // Smaller than the 120x120 button so the 2px selection border always
-    // has visible room instead of being painted over by the art.
-    btn->setIconSize(QSize(112, 112));
+    m_albumModel->updateCoverImage(albumId, image);
 }
 
 void MainWindow::onSettingsClicked()

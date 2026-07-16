@@ -73,6 +73,10 @@ PlaylistWidget::PlaylistWidget(QWidget *parent)
         "  border: none; "
         "  padding: 3px 6px; "
         "}"
+        "QRubberBand { "
+        "  border: 1px solid rgba(255,255,255,0.8); "
+        "  background: rgba(255,255,255,0.15); "
+        "}"
         );
 
     connect(header(), &QHeaderView::sectionMoved,   this, &PlaylistWidget::saveHeaderState);
