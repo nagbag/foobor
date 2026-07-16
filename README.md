@@ -56,11 +56,15 @@ A foobar2000-like music player for Linux.
 	* [ ] Need a now playing icon for the columms
 	* [ ] When clicking on an album to see it while currently in a playlist, make a copy of current playlist, allow restoration of that playlist
 * [ ] Browser
-	* [ ] Make single-clicking an album replacing a playlist a toggle-able setting
+	* [x] Make single-clicking an album replacing a playlist a toggle-able setting
 	- [ ] Browser is weird (views other than albumartist don't always work)
-	- [ ] Before album art is loaded, the selection is displayed with a white border, keep that border once albums are loaded and use it to represent select in album browser
+	* [x] Before album art is loaded, the selection is displayed with a white border, keep that border once albums are loaded and use it to represent select in album browser
 	- [ ] Currently, the settings to have a default verison of an album is for all types (Remastered, Deuluxe) - shoud make it so that there can be rules (if Remastered, that is default, if deluxe, original verison is default)
+	- [ ] Browser scrolls to fast
+	- [ ] Outlines should be not just white since sometimes that is hard to see
+	- [ ] Add right-click menu that allows playing and queuing
 - [ ] Progress bar make smoother with short tracks.
+
 
 ### Short-Term
 - [ ] Support for albumtitle and title - for example when the album is "Live at the Royal Albert Hall" every track does not need (Live at the Royal Albert Hall) appended

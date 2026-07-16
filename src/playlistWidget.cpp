@@ -3,6 +3,9 @@
 #include <QContextMenuEvent>
 #include <QMenu>
 #include <QAction>
+#include <QGuiApplication>
+#include <QClipboard>
+#include <QSet>
 #include <QHeaderView>
 #include <QSettings>
 #include <QRegularExpression>
@@ -278,6 +281,61 @@ QString PlaylistWidget::resolveFormat(const QString &fmt, const PlaylistEntry &e
     return TitleFormatter::evaluate(fmt, t);
 }
 
+void PlaylistWidget::buildCopyMenu(QMenu &parentMenu, const QList<int> &indices)
+{
+    QMenu *copyMenu = parentMenu.addMenu("Copy");
+
+    // label, format token — same %token% vocabulary as playlist columns/
+    // grouping (see resolveFormat()/TitleFormatter), so duration etc. come
+    // out formatted the same way they're already displayed.
+    static const QList<QPair<QString, QString>> kCoreFields = {
+                                                               { "Title",      "%title%"     },
+                                                               { "Artist",     "%artist%"    },
+                                                               { "Album",      "%album%"     },
+                                                               { "Genre",      "%genre%"     },
+                                                               { "Track #",    "%track%"     },
+                                                               { "Disc #",     "%disc%"      },
+                                                               { "Duration",   "%duration%"  },
+                                                               { "Year",       "%year%"      },
+                                                               { "Play Count", "%playcount%" },
+                                                               };
+
+    auto addCopyAction = [this, copyMenu, indices](const QString &label, const QString &token) {
+        QAction *act = copyMenu->addAction(label);
+        connect(act, &QAction::triggered, this, [this, indices, token] {
+            QStringList lines;
+            for (int idx : indices)
+                lines << resolveFormat(token, m_entries[idx]);
+            QGuiApplication::clipboard()->setText(lines.join('\n'));
+        });
+    };
+
+    for (const auto &field : kCoreFields)
+        addCopyAction(field.first, field.second);
+
+    // Any additional tags present on the selected tracks — union across the
+    // selection, deduped, sorted alphabetically.
+    QSet<QString> extraKeySet;
+    for (int idx : indices)
+        for (auto it = m_entries[idx].extraTags.constBegin(); it != m_entries[idx].extraTags.constEnd(); ++it)
+            extraKeySet.insert(it.key());
+
+    if (!extraKeySet.isEmpty()) {
+        QStringList extraKeys;
+        for (const QString &key : extraKeySet)
+            extraKeys << key;
+        std::sort(extraKeys.begin(), extraKeys.end(), [](const QString &a, const QString &b) {
+            return a.compare(b, Qt::CaseInsensitive) < 0;
+        });
+
+        copyMenu->addSeparator();
+        for (const QString &key : extraKeys) {
+            QString label = key.isEmpty() ? key : key.left(1).toUpper() + key.mid(1);
+            addCopyAction(label, "%" + key + "%");   // token uses the raw key — label is cosmetic only
+        }
+    }
+}
+
 void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event)
 {
     QMenu menu(this);
@@ -291,6 +349,9 @@ void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event)
     }
 
     if (!selectedIndices.isEmpty()) {
+        buildCopyMenu(menu, selectedIndices);
+        menu.addSeparator();
+
         QString label = selectedIndices.size() == 1
                             ? "Remove track"
                             : QString("Remove %1 tracks").arg(selectedIndices.size());

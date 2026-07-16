@@ -5,6 +5,7 @@
 #include <QSettings>
 
 #include "titleformat.h"
+class QMenu;
 
 struct PlaylistEntry {
     QString filePath;
@@ -93,6 +94,7 @@ private:
     void refreshRow(int entryIndex);
     QString resolveFormat(const QString &fmt, const PlaylistEntry &e) const;
     void contextMenuEvent(QContextMenuEvent *event) override;
+    void buildCopyMenu(QMenu &parentMenu, const QList<int> &indices);
 
     // Returns the track-entry index where a drop at viewport position `pos`
     // should insert. 0 = before first track, m_entries.size() = after last.
