@@ -49,10 +49,10 @@ A foobar2000-like music player for Linux.
 - [ ] Playlist
 	* [x] Draggable selection
 	* [x] Remove songs
-	* [ ] Selection is effectively as tracks play in playlist, selection should stay still
+	* [x] Selection is effectively as tracks play in playlist, selection should stay still
 	- [ ] View and change tags
 	- [ ] Custom grouping
-	- [ ] Right-click -> copy (path, name, artist, album artist)
+	* [x] Right-click -> copy (path, name, artist, album artist)
 	* [ ] Need a now playing icon for the columms
 	* [ ] When clicking on an album to see it while currently in a playlist, make a copy of current playlist, allow restoration of that playlist
 * [ ] Browser

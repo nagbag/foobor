@@ -91,6 +91,12 @@ private:
     QTableWidget *m_groupingTable;
     QLineEdit    *m_groupingFormat = nullptr;
 
+    QPlainTextEdit *m_copyMenuCoreFieldsEdit   = nullptr;
+    QCheckBox      *m_copyMenuShowAllTagsCheck = nullptr;
+    QPlainTextEdit *m_copyMenuIgnoredTagsEdit  = nullptr;
+
+    QCheckBox      *m_selectionFollowsPlaybackCheck = nullptr;
+
     // Colours page
     struct ElementRow {
         QString    uiKey;

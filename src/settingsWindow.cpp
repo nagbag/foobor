@@ -279,20 +279,35 @@ void SettingsWindow::buildPlaylistPage()
     grpButtons->addWidget(removeGrp);
     grpButtons->addStretch();
     grpVbox->addLayout(grpButtons);
+    vbox->addWidget(grpGroup);   // was never added to the page layout — fixing alongside this edit
 
-    auto *buttons = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Apply | QDialogButtonBox::Cancel);
-    connect(buttons, &QDialogButtonBox::accepted, this, [this]{
-        saveSettings();
-        emit playlistSettingsChanged();
-        accept();
+    auto *copyMenuGroup = new QGroupBox("Copy Menu");
+    auto *copyMenuVbox  = new QVBoxLayout(copyMenuGroup);
+
+    copyMenuVbox->addWidget(new QLabel("Fields shown at the top of the right-click Copy submenu, in order:"));
+    m_copyMenuCoreFieldsEdit = new QPlainTextEdit;
+    m_copyMenuCoreFieldsEdit->setFixedHeight(120);
+    copyMenuVbox->addWidget(m_copyMenuCoreFieldsEdit);
+
+    m_copyMenuShowAllTagsCheck = new QCheckBox("Display all tags");
+    copyMenuVbox->addWidget(m_copyMenuShowAllTagsCheck);
+
+    copyMenuVbox->addWidget(new QLabel("Tags to ignore (only applies when \"Display all tags\" is on):"));
+    m_copyMenuIgnoredTagsEdit = new QPlainTextEdit;
+    m_copyMenuIgnoredTagsEdit->setFixedHeight(70);
+    copyMenuVbox->addWidget(m_copyMenuIgnoredTagsEdit);
+
+    connect(m_copyMenuShowAllTagsCheck, &QCheckBox::toggled, this, [this](bool on){
+        m_copyMenuIgnoredTagsEdit->setEnabled(on);
     });
-    connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this]{
-        saveSettings();
-        emit playlistSettingsChanged();
-    });
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    vbox->addWidget(buttons);
+
+    vbox->addWidget(copyMenuGroup);
+
+    auto *selectionGroup = new QGroupBox("Selection");
+    auto *selectionVbox  = new QVBoxLayout(selectionGroup);
+    m_selectionFollowsPlaybackCheck = new QCheckBox("Selection follows playback");
+    selectionVbox->addWidget(m_selectionFollowsPlaybackCheck);
+    vbox->addWidget(selectionGroup);
 
     connect(removeCol, &QPushButton::clicked, this, [this]{
         if (!m_columnTable->selectedItems().isEmpty())
@@ -309,7 +324,12 @@ void SettingsWindow::buildPlaylistPage()
             m_groupingTable->removeRow(m_groupingTable->currentRow());
     });
 
-    m_stack->addWidget(page);
+    auto *scrollArea = new QScrollArea;
+    scrollArea->setWidget(page);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_stack->addWidget(scrollArea);
 }
 
 // ---------------------------------------------------------------------------
@@ -1024,6 +1044,29 @@ void SettingsWindow::loadSettings()
         }
         s.endArray();
     }
+
+    // Must match buildCopyMenu()'s fallback in playlistWidget.cpp.
+    QString defaultCopyMenuCoreFields =
+        "%title%\n"
+        "%artist%\n"
+        "%album%\n"
+        "%albumartist%\n"
+        "%track%\n"
+        "%disc%\n"
+        "%duration%\n"
+        "%year%\n"
+        "%genre%";
+    m_copyMenuCoreFieldsEdit->setPlainText(
+        s.value("playlist/copyMenuCoreFields", defaultCopyMenuCoreFields).toString());
+    m_copyMenuShowAllTagsCheck->setChecked(
+        s.value("playlist/copyMenuShowAllTags", true).toBool());
+    m_copyMenuIgnoredTagsEdit->setPlainText(
+        s.value("playlist/copyMenuIgnoredTags", "").toString());
+    m_copyMenuIgnoredTagsEdit->setEnabled(m_copyMenuShowAllTagsCheck->isChecked());
+
+    m_selectionFollowsPlaybackCheck->setChecked(
+        s.value("playlist/selectionFollowsPlayback", true).toBool());
+
 }
 
 void SettingsWindow::saveSettings()
@@ -1047,6 +1090,12 @@ void SettingsWindow::saveSettings()
         s.setValue("pattern", m_groupingTable->item(i, 1)->text());
     }
     s.endArray();
+
+    s.setValue("playlist/copyMenuCoreFields",  m_copyMenuCoreFieldsEdit->toPlainText());
+    s.setValue("playlist/copyMenuShowAllTags", m_copyMenuShowAllTagsCheck->isChecked());
+    s.setValue("playlist/copyMenuIgnoredTags", m_copyMenuIgnoredTagsEdit->toPlainText());
+
+    s.setValue("playlist/selectionFollowsPlayback", m_selectionFollowsPlaybackCheck->isChecked());
 }
 
 // ---------------------------------------------------------------------------

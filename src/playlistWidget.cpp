@@ -6,6 +6,7 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QSet>
+#include <QItemSelectionModel>
 #include <QHeaderView>
 #include <QSettings>
 #include <QRegularExpression>
@@ -176,7 +177,18 @@ void PlaylistWidget::setCurrentRow(int gstIndex)
 {
     for (auto it = m_itemToEntry.begin(); it != m_itemToEntry.end(); ++it) {
         if (it.value() == gstIndex) {
-            setCurrentItem(it.key());
+            // Deliberately not setCurrentItem() — it selects without
+            // clearing, which is the accumulating-selection bug this
+            // replaces. selectionModel() gives independent control: current
+            // always moves (MainWindow needs it for now-playing art/
+            // ReplayGain regardless of this setting), selection only moves
+            // when asked, and replaces rather than adds when it does.
+            QModelIndex idx = indexFromItem(it.key());
+            QSettings s("MusicPlayer", "musicplayer");
+            if (s.value("playlist/selectionFollowsPlayback", true).toBool())
+                selectionModel()->setCurrentIndex(idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            else
+                selectionModel()->setCurrentIndex(idx, QItemSelectionModel::NoUpdate);
             scrollToItem(it.key());
             return;
         }
@@ -284,24 +296,39 @@ QString PlaylistWidget::resolveFormat(const QString &fmt, const PlaylistEntry &e
 void PlaylistWidget::buildCopyMenu(QMenu &parentMenu, const QList<int> &indices)
 {
     QMenu *copyMenu = parentMenu.addMenu("Copy");
+    QSettings s("MusicPlayer", "musicplayer");
 
-    // label, format token — same %token% vocabulary as playlist columns/
-    // grouping (see resolveFormat()/TitleFormatter), so duration etc. come
-    // out formatted the same way they're already displayed.
-    static const QList<QPair<QString, QString>> kCoreFields = {
-                                                               { "Title",      "%title%"     },
-                                                               { "Artist",     "%artist%"    },
-                                                               { "Album",      "%album%"     },
-                                                               { "Genre",      "%genre%"     },
-                                                               { "Track #",    "%track%"     },
-                                                               { "Disc #",     "%disc%"      },
-                                                               { "Duration",   "%duration%"  },
-                                                               { "Year",       "%year%"      },
-                                                               { "Play Count", "%playcount%" },
-                                                               };
+    // Splits a newline-separated %token% list into keys, trimmed, with
+    // optional surrounding '%' stripped ("title" and "%title%" both work).
+    // Case is preserved — extraTags lookups are presumably case-sensitive —
+    // comparisons below lowercase as needed instead.
+    auto parseTokenList = [](const QString &raw) {
+        QStringList keys;
+        for (QString line : raw.split('\n', Qt::SkipEmptyParts)) {
+            line = line.trimmed();
+            if (line.startsWith('%')) line = line.mid(1);
+            if (line.endsWith('%'))   line.chop(1);
+            if (!line.isEmpty())
+                keys << line;
+        }
+        return keys;
+    };
 
-    auto addCopyAction = [this, copyMenu, indices](const QString &label, const QString &token) {
-        QAction *act = copyMenu->addAction(label);
+    // A couple of known compound tokens get a nicer label; everything else
+    // just gets its first letter capitalised.
+    auto prettifyLabel = [](const QString &key) {
+        static const QHash<QString, QString> kKnownLabels = {
+                                                             { "albumartist", "Album Artist" },
+                                                             { "playcount",   "Play Count"   },
+                                                             };
+        auto it = kKnownLabels.constFind(key.toLower());
+        if (it != kKnownLabels.constEnd()) return it.value();
+        return key.isEmpty() ? key : key.left(1).toUpper() + key.mid(1);
+    };
+
+    auto addCopyAction = [this, copyMenu, indices, prettifyLabel](const QString &key) {
+        QString token = "%" + key + "%";
+        QAction *act = copyMenu->addAction(prettifyLabel(key));
         connect(act, &QAction::triggered, this, [this, indices, token] {
             QStringList lines;
             for (int idx : indices)
@@ -310,15 +337,53 @@ void PlaylistWidget::buildCopyMenu(QMenu &parentMenu, const QList<int> &indices)
         });
     };
 
-    for (const auto &field : kCoreFields)
-        addCopyAction(field.first, field.second);
+    // Must match loadSettings()'s fallback in settingsWindow.cpp.
+    QString defaultCoreFields =
+        "%title%\n"
+        "%artist%\n"
+        "%album%\n"
+        "%albumartist%\n"
+        "%track%\n"
+        "%disc%\n"
+        "%duration%\n"
+        "%year%\n"
+        "%genre%";
+    QStringList coreKeys = parseTokenList(
+        s.value("playlist/copyMenuCoreFields", defaultCoreFields).toString());
 
-    // Any additional tags present on the selected tracks — union across the
-    // selection, deduped, sorted alphabetically.
+    QSet<QString> usedKeysLower;
+    for (const QString &key : coreKeys) {
+        QString lower = key.toLower();
+        if (usedKeysLower.contains(lower)) continue;   // settings text had the same field twice
+        usedKeysLower.insert(lower);   // reserved either way, so it can't also show up below
+
+        QString token = "%" + key + "%";
+        bool presentOnAnySelected = false;
+        for (int idx : indices) {
+            if (!resolveFormat(token, m_entries[idx]).isEmpty()) { presentOnAnySelected = true; break; }
+        }
+        if (!presentOnAnySelected) continue;   // e.g. %genre% on an untagged file — don't offer to copy nothing
+
+        addCopyAction(key);
+    }
+
+    if (!s.value("playlist/copyMenuShowAllTags", true).toBool())
+        return;
+
+    QSet<QString> ignoredKeysLower;
+    for (const QString &key : parseTokenList(s.value("playlist/copyMenuIgnoredTags", "").toString()))
+        ignoredKeysLower.insert(key.toLower());
+
+    // Union of extraTags across the selection, minus anything already shown
+    // above or explicitly ignored. Original tag casing is kept for the
+    // actual copy token; only the exclusion check is case-insensitive.
     QSet<QString> extraKeySet;
     for (int idx : indices)
-        for (auto it = m_entries[idx].extraTags.constBegin(); it != m_entries[idx].extraTags.constEnd(); ++it)
-            extraKeySet.insert(it.key());
+        for (auto it = m_entries[idx].extraTags.constBegin(); it != m_entries[idx].extraTags.constEnd(); ++it) {
+            QString lower = it.key().toLower();
+            if (!usedKeysLower.contains(lower) && !ignoredKeysLower.contains(lower))
+                extraKeySet.insert(it.key());
+        }
 
     if (!extraKeySet.isEmpty()) {
         QStringList extraKeys;
@@ -329,10 +394,8 @@ void PlaylistWidget::buildCopyMenu(QMenu &parentMenu, const QList<int> &indices)
         });
 
         copyMenu->addSeparator();
-        for (const QString &key : extraKeys) {
-            QString label = key.isEmpty() ? key : key.left(1).toUpper() + key.mid(1);
-            addCopyAction(label, "%" + key + "%");   // token uses the raw key — label is cosmetic only
-        }
+        for (const QString &key : extraKeys)
+            addCopyAction(key);
     }
 }
 
