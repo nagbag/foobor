@@ -93,6 +93,7 @@ private:
     void rebuild();
     void refreshRow(int entryIndex);
     QString resolveFormat(const QString &fmt, const PlaylistEntry &e) const;
+    QString resolveColumnText(const ColumnDef &col, int entryIndex, const PlaylistEntry &e) const;
     void contextMenuEvent(QContextMenuEvent *event) override;
     void buildCopyMenu(QMenu &parentMenu, const QList<int> &indices);
 
@@ -106,6 +107,11 @@ private:
     QList<ColumnDef>             m_columns;
     QString                      m_groupingFormat;
     bool                         m_rebuildPending = false;
+
+    // Entry index of the currently-playing track, kept in sync across
+    // insert/move/remove so it always points at the right row. -1 = nothing
+    // playing, or playing but not present in this playlist.
+    int                          m_currentEntryIndex = -1;
 
     // Drop indicator state
     int  m_dropIndicatorIndex = -1; // track index, -1 = hidden

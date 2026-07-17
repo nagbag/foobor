@@ -103,17 +103,24 @@ void PlaylistWidget::applySettings()
     }
     s.endArray();
 
+    static const ColumnDef kPlayingColumn = { "Playing", "$if(%isplaying%,⏵,)", Qt::AlignCenter };
+
     m_columns.clear();
     int colCount = s.beginReadArray("playlist/columns");
     if (colCount == 0) {
         s.endArray();
         m_columns = {
+                     kPlayingColumn,
                      { "#",        "%track%",    Qt::AlignCenter },
                      { "Title",    "%title%",    Qt::AlignLeft   },
                      { "Artist",   "%artist%",   Qt::AlignLeft   },
                      { "Album",    "%album%",    Qt::AlignLeft   },
                      { "Duration", "%duration%", Qt::AlignLeft   },
                      };
+        // Nothing saved yet — this list (already including Playing) is what
+        // eventually gets persisted, so mark migrated to avoid a redundant
+        // migration on top of it later.
+        s.setValue("playlist/isplayingColumnMigrated", true);
     } else {
         for (int i = 0; i < colCount; ++i) {
             s.setArrayIndex(i);
@@ -127,6 +134,24 @@ void PlaylistWidget::applySettings()
             m_columns.append(cd);
         }
         s.endArray();
+
+        // One-time migration: columns saved before this feature existed
+        // won't have it. Flag-gated, not presence-gated — so deliberately
+        // removing it later via Settings sticks instead of reappearing.
+        if (!s.value("playlist/isplayingColumnMigrated", false).toBool()) {
+            m_columns.prepend(kPlayingColumn);
+            s.beginWriteArray("playlist/columns");
+            for (int i = 0; i < m_columns.size(); ++i) {
+                s.setArrayIndex(i);
+                s.setValue("name",    m_columns[i].name);
+                s.setValue("pattern", m_columns[i].pattern);
+                s.setValue("alignment",
+                           m_columns[i].alignment == Qt::AlignCenter ? "Center" :
+                               m_columns[i].alignment == Qt::AlignRight  ? "Right"  : "Left");
+            }
+            s.endArray();
+            s.setValue("playlist/isplayingColumnMigrated", true);
+        }
     }
 
     rebuild();
@@ -135,6 +160,7 @@ void PlaylistWidget::applySettings()
 // ---------------------------------------------------------------------------
 void PlaylistWidget::setEntries(const QList<PlaylistEntry> &entries)
 {
+    m_currentEntryIndex = -1;   // full replace — nothing new corresponds to whatever was playing before
     m_entries = entries;
     rebuild();
     emit entriesChanged();
@@ -147,11 +173,17 @@ void PlaylistWidget::insertEntries(const QList<PlaylistEntry> &entries, int atTr
 {
     if (entries.isEmpty()) return;
 
-    if (atTrackIndex < 0 || atTrackIndex >= m_entries.size())
+    bool append   = (atTrackIndex < 0 || atTrackIndex >= m_entries.size());
+    int insertPos = append ? m_entries.size() : atTrackIndex;
+
+    if (append)
         m_entries.append(entries);
     else
         for (int i = entries.size() - 1; i >= 0; --i)
             m_entries.insert(atTrackIndex, entries[i]);
+
+    if (m_currentEntryIndex >= insertPos)
+        m_currentEntryIndex += entries.size();
 
     rebuild();
     emit entriesChanged();
@@ -175,24 +207,40 @@ const PlaylistEntry *PlaylistWidget::entryForItem(QTreeWidgetItem *item) const
 
 void PlaylistWidget::setCurrentRow(int gstIndex)
 {
+    int previousEntryIndex = m_currentEntryIndex;
+
+    QTreeWidgetItem *targetItem = nullptr;
+    m_currentEntryIndex = -1;
     for (auto it = m_itemToEntry.begin(); it != m_itemToEntry.end(); ++it) {
         if (it.value() == gstIndex) {
-            // Deliberately not setCurrentItem() — it selects without
-            // clearing, which is the accumulating-selection bug this
-            // replaces. selectionModel() gives independent control: current
-            // always moves (MainWindow needs it for now-playing art/
-            // ReplayGain regardless of this setting), selection only moves
-            // when asked, and replaces rather than adds when it does.
-            QModelIndex idx = indexFromItem(it.key());
-            QSettings s("MusicPlayer", "musicplayer");
-            if (s.value("playlist/selectionFollowsPlayback", true).toBool())
-                selectionModel()->setCurrentIndex(idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-            else
-                selectionModel()->setCurrentIndex(idx, QItemSelectionModel::NoUpdate);
-            scrollToItem(it.key());
-            return;
+            targetItem = it.key();
+            m_currentEntryIndex = gstIndex;
+            break;
         }
     }
+
+    // Refresh just the two rows whose Playing glyph actually changed,
+    // rather than a full rebuild() on every track change.
+    if (previousEntryIndex != m_currentEntryIndex) {
+        if (previousEntryIndex  >= 0) refreshRow(previousEntryIndex);
+        if (m_currentEntryIndex >= 0) refreshRow(m_currentEntryIndex);
+    }
+
+    if (!targetItem) return;   // not in the playlist — nothing to select/scroll to either
+
+    // Deliberately not setCurrentItem() — it selects without clearing,
+    // which is the accumulating-selection bug this replaced a couple
+    // rounds back. selectionModel() gives independent control: current
+    // always moves (MainWindow needs it for now-playing art/ReplayGain
+    // regardless of this setting), selection only moves when asked, and
+    // replaces rather than adds when it does.
+    QModelIndex idx = indexFromItem(targetItem);
+    QSettings s("MusicPlayer", "musicplayer");
+    if (s.value("playlist/selectionFollowsPlayback", true).toBool())
+        selectionModel()->setCurrentIndex(idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    else
+        selectionModel()->setCurrentIndex(idx, QItemSelectionModel::NoUpdate);
+    scrollToItem(targetItem);
 }
 
 void PlaylistWidget::keyPressEvent(QKeyEvent *event)
@@ -272,7 +320,7 @@ void PlaylistWidget::rebuild()
 
         auto *row = new QTreeWidgetItem(this);
         for (int col = 0; col < m_columns.size(); ++col) {
-            QString text = resolveFormat(m_columns[col].pattern, e);
+            QString text = resolveColumnText(m_columns[col], i, e);
             row->setText(col, text);
             row->setTextAlignment(col, m_columns[col].alignment | Qt::AlignVCenter);
         }
@@ -291,6 +339,64 @@ QString PlaylistWidget::resolveFormat(const QString &fmt, const PlaylistEntry &e
 {
     TitleFormatTrack t = TitleFormatTrack::fromEntry(e);
     return TitleFormatter::evaluate(fmt, t);
+}
+
+// Finds the two comma-separated arguments of a $if(...) call, starting
+// right after the opening paren and condition (pos = index right after the
+// "$if(%isplaying%," prefix). Tracks paren depth so a nested call inside
+// either branch doesn't get mistaken for the outer $if's own comma/close.
+// Returns false if the pattern runs out before both are found.
+static bool findIfArgs(const QString &pattern, int pos, int &thenEnd, int &closeParen)
+{
+    int depth = 0;
+    thenEnd = -1;
+    for (int i = pos; i < pattern.length(); ++i) {
+        QChar c = pattern.at(i);
+        if (c == '(') {
+            ++depth;
+        } else if (c == ')') {
+            if (depth == 0) { closeParen = i; return thenEnd >= 0; }
+            --depth;
+        } else if (c == ',' && depth == 0 && thenEnd < 0) {
+            thenEnd = i;
+        }
+    }
+    return false;
+}
+
+QString PlaylistWidget::resolveColumnText(const ColumnDef &col, int entryIndex, const PlaylistEntry &e) const
+{
+    static const QString kIfIsPlayingPrefix = "$if(%isplaying%,";
+    bool isPlaying = (entryIndex == m_currentEntryIndex);
+
+    int startIdx = col.pattern.indexOf(kIfIsPlayingPrefix);
+    if (startIdx >= 0) {
+        int condEnd = startIdx + kIfIsPlayingPrefix.length();
+        int thenEnd = -1, closeParen = -1;
+        if (findIfArgs(col.pattern, condEnd, thenEnd, closeParen)) {
+            QString branch = isPlaying
+                                 ? col.pattern.mid(condEnd, thenEnd - condEnd)
+                                 : col.pattern.mid(thenEnd + 1, closeParen - thenEnd - 1);
+            // Splice the chosen branch back into whatever surrounds the
+            // $if(...) call, then resolve the whole thing in one pass, so
+            // both outside text and tokens inside the branch evaluate.
+            QString spliced = col.pattern.left(startIdx) + branch + col.pattern.mid(closeParen + 1);
+            return resolveFormat(spliced, e);
+        }
+        // Malformed — unbalanced parens or missing comma. Fall through
+        // rather than showing nothing.
+    }
+
+    if (col.pattern.contains("%isplaying%")) {
+        // Bare %isplaying%, or a $if(...) shape not recognised above:
+        // substitute the raw value per the spec you linked ("1"/empty) and
+        // let the rest of the pattern evaluate normally.
+        QString substituted = col.pattern;
+        substituted.replace("%isplaying%", isPlaying ? "1" : QString());
+        return resolveFormat(substituted, e);
+    }
+
+    return resolveFormat(col.pattern, e);
 }
 
 void PlaylistWidget::buildCopyMenu(QMenu &parentMenu, const QList<int> &indices)
@@ -460,7 +566,7 @@ void PlaylistWidget::refreshRow(int entryIndex)
             const PlaylistEntry &e = m_entries[entryIndex];
             QTreeWidgetItem *row = it.key();
             for (int col = 0; col < m_columns.size(); ++col)
-                row->setText(col, resolveFormat(m_columns[col].pattern, e));
+                row->setText(col, resolveColumnText(m_columns[col], entryIndex, e));
             return;
         }
     }
@@ -625,13 +731,33 @@ void PlaylistWidget::startDrag(Qt::DropActions /*supportedActions*/)
     drag->exec(Qt::MoveAction);
 }
 
-// Moves the entries at `indices` (any order, possibly non-contiguous) so they
-// land as one contiguous block starting at the position `targetIdx` pointed
-// to before removal.
+// Maps an entry's index from before a moveEntries() reorder to where it
+// lands after — either it's part of the dragged block (lands at the same
+// offset within the block), or it isn't (shifts by how many moved rows
+// crossed over it). Used to keep m_currentEntryIndex on the right row
+// whether or not the playing track is itself part of the drag.
+static int remapIndexAfterMove(int origIdx, const QList<int> &sortedIndices,
+                               int adjustedTarget, int movedCount)
+{
+    if (origIdx < 0) return -1;
+
+    int rank = sortedIndices.indexOf(origIdx);
+    if (rank >= 0)
+        return adjustedTarget + rank;
+
+    int removedBefore = 0;
+    for (int idx : sortedIndices)
+        if (idx < origIdx) ++removedBefore;
+    int postRemoval = origIdx - removedBefore;
+    return postRemoval + (postRemoval >= adjustedTarget ? movedCount : 0);
+}
+
 void PlaylistWidget::moveEntries(QList<int> indices, int targetIdx)
 {
     if (indices.isEmpty()) return;
     std::sort(indices.begin(), indices.end());
+
+    int playingOrig = m_currentEntryIndex;
 
     QList<PlaylistEntry> moving;
     for (int idx : indices)
@@ -649,6 +775,8 @@ void PlaylistWidget::moveEntries(QList<int> indices, int targetIdx)
 
     for (int i = moving.size() - 1; i >= 0; --i)
         m_entries.insert(adjustedTarget, moving[i]);
+
+    m_currentEntryIndex = remapIndexAfterMove(playingOrig, indices, adjustedTarget, moving.size());
 
     rebuild();
     emit entriesChanged();
@@ -727,6 +855,18 @@ void PlaylistWidget::removeSelected()
     if (indices.isEmpty()) return;
 
     std::sort(indices.begin(), indices.end(), std::greater<int>());
+
+    if (m_currentEntryIndex >= 0) {
+        if (indices.contains(m_currentEntryIndex)) {
+            m_currentEntryIndex = -1;   // the playing row itself got removed
+        } else {
+            int removedBefore = 0;
+            for (int idx : indices)
+                if (idx < m_currentEntryIndex) ++removedBefore;
+            m_currentEntryIndex -= removedBefore;
+        }
+    }
+
     for (int idx : indices)
         m_entries.removeAt(idx);
     rebuild();

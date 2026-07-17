@@ -254,7 +254,8 @@ void SettingsWindow::buildPlaylistPage()
 
     auto *hint = new QLabel(
         "Available tags: %title% %artist% %album% %year% %genre% "
-        "%track% %disc% %duration% %playcount% — plus any tag your files contain e.g. %composer%");
+        "%track% %disc% %duration% %playcount% — plus any tag your files contain e.g. %composer%. "
+        "%isplaying% is playlist-only and special: use as $if(%isplaying%,shown-if-playing,shown-otherwise).");
     hint->setWordWrap(true);
     hint->setStyleSheet("color: #888; font-size: 11px;");
     colVbox->addWidget(hint);
@@ -1007,6 +1008,7 @@ void SettingsWindow::loadSettings()
             combo->setCurrentText(align);
             m_columnTable->setCellWidget(row, 2, combo);
         };
+        addDefault("Playing",  "$if(%isplaying%,⏵,)", "Center");
         addDefault("#",        "%track%",    "Center");
         addDefault("Title",    "%title%",    "Left");
         addDefault("Artist",   "%artist%",   "Left");
