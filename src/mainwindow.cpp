@@ -173,7 +173,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(m_settingsWindow, &SettingsWindow::hardScanRequested,
             this, [this](const QString &folder){
-                statusBar()->showMessage("Scanning…");
+                m_statusScanLabel->setText("Scanning library…");
+                m_statusScanLabel->setVisible(true);
                 m_db->clearAll();   // safe on main thread before scan starts
                 QMetaObject::invokeMethod(m_scanner, [this, folder]{
                     m_scanner->scan({folder}, Scanner::HardScan);
@@ -182,7 +183,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(m_settingsWindow, &SettingsWindow::softScanRequested,
             this, [this](const QString &folder){
-                statusBar()->showMessage("Scanning…");
+                m_statusScanLabel->setText("Scanning library…");
+                m_statusScanLabel->setVisible(true);
                 QMetaObject::invokeMethod(m_scanner, [this, folder]{
                     m_scanner->scan({folder}, Scanner::SoftScan);
                 });
@@ -1012,8 +1014,10 @@ void MainWindow::onScanFinished(int added, int updated)
     loadArtists();
     m_settingsWindow->setScanStatus(
         QString("Last scan: %1 added, %2 updated").arg(added).arg(updated));
-    statusBar()->showMessage(
-        QString("Scan complete: %1 added, %2 updated").arg(added).arg(updated), 5000);
+    m_statusScanLabel->setText(
+        QString("Scan complete — %1 added, %2 updated").arg(added).arg(updated));
+    m_statusScanLabel->setVisible(true);
+    QTimer::singleShot(5000, this, [this]{ m_statusScanLabel->setVisible(false); });
 }
 
 void MainWindow::onRefreshClicked()
@@ -1264,6 +1268,12 @@ void MainWindow::setupStatusBar()
     m_statusReplayGainLabel = new QLabel("RG  Album: —   Track: —", container);
     m_statusReplayGainLabel->setStyleSheet(labelStyle);
     hbox->addWidget(m_statusReplayGainLabel);
+    addSep();
+
+    m_statusScanLabel = new QLabel("", container);
+    m_statusScanLabel->setStyleSheet(labelStyle);
+    m_statusScanLabel->setVisible(false);
+    hbox->addWidget(m_statusScanLabel);
 
     bar->addWidget(container);
 

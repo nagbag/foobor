@@ -189,5 +189,6 @@ private:
     QLabel *m_statusTimeLabel       = nullptr;
     QLabel *m_statusFormatLabel     = nullptr;
     QLabel *m_statusReplayGainLabel = nullptr;
+    QLabel *m_statusScanLabel = nullptr;
     qint64  m_playlistTotalDurationMs = 0;
 };
