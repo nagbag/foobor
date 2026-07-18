@@ -162,7 +162,6 @@ private:
     // Toolbar
     QPushButton *m_scanButton;
     QPushButton *m_refreshButton;
-    QLabel      *m_statusLabel;
 
     QSplitter *m_mainSplit    = nullptr;
     QSplitter *m_topSplit     = nullptr;

@@ -173,7 +173,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(m_settingsWindow, &SettingsWindow::hardScanRequested,
             this, [this](const QString &folder){
-                m_statusLabel->setText("Scanning…");
+                statusBar()->showMessage("Scanning…");
                 m_db->clearAll();   // safe on main thread before scan starts
                 QMetaObject::invokeMethod(m_scanner, [this, folder]{
                     m_scanner->scan({folder}, Scanner::HardScan);
@@ -182,7 +182,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(m_settingsWindow, &SettingsWindow::softScanRequested,
             this, [this](const QString &folder){
-                m_statusLabel->setText("Scanning…");
+                statusBar()->showMessage("Scanning…");
                 QMetaObject::invokeMethod(m_scanner, [this, folder]{
                     m_scanner->scan({folder}, Scanner::SoftScan);
                 });
@@ -305,18 +305,6 @@ void MainWindow::setupUi()
             [central, this]{ central->setGeometry(m_bgWidget->rect()); });
     rootLayout->setContentsMargins(6, 6, 6, 6);
     rootLayout->setSpacing(4);
-
-    // ── Toolbar ─────────────────────────────────────────────────────────────
-    auto *toolbar   = new QHBoxLayout();
-    m_statusLabel   = new QLabel("Ready", this);
-    toolbar->addWidget(m_statusLabel);
-    toolbar->addStretch();
-    auto *settingsBtn = new QPushButton("Settings…", this);
-    toolbar->addWidget(settingsBtn);
-    connect(settingsBtn, &QPushButton::clicked, this, [this]{
-        m_settingsWindow->openPage(SettingsWindow::PageLibrary);
-    });
-    rootLayout->addLayout(toolbar);
 
     // ── Transport bar ────────────────────────────────────────────────────────
     m_transportFrame = new QFrame(this);
@@ -619,6 +607,36 @@ void MainWindow::applyPerformanceSettings()
 // callers share one implementation instead of two copies drifting apart.
 void MainWindow::setupMenuBar()
 {
+    menuBar()->setStyleSheet(
+        "QMenuBar {"
+        "  background-color: #262626;"
+        "  color: #ffffff;"
+        "}"
+        "QMenuBar::item {"
+        "  background: transparent;"
+        "  padding: 4px 10px;"
+        "}"
+        "QMenuBar::item:selected {"
+        "  background-color: #3a3a3a;"
+        "}"
+        "QMenu {"
+        "  background-color: #262626;"
+        "  color: #ffffff;"
+        "  border: 1px solid #3a3a3a;"
+        "}"
+        "QMenu::item {"
+        "  padding: 4px 24px 4px 20px;"
+        "}"
+        "QMenu::item:selected {"
+        "  background-color: #3a3a3a;"
+        "}"
+        "QMenu::separator {"
+        "  height: 1px;"
+        "  background: #3a3a3a;"
+        "  margin: 4px 6px;"
+        "}"
+        );
+
     // ── File ────────────────────────────────────────────────────────────────
     QMenu *fileMenu = menuBar()->addMenu("&File");
     QMenu *libraryMenu = fileMenu->addMenu("Library");
@@ -978,7 +996,7 @@ void MainWindow::onScanClicked()
         QStandardPaths::writableLocation(QStandardPaths::MusicLocation));
     if (dir.isEmpty()) return;
     m_scanButton->setEnabled(false);
-    m_statusLabel->setText("Scanning…");
+    statusBar()->showMessage("Scanning…");
     QMetaObject::invokeMethod(m_scanner, [this, dir]() {
         m_scanner->scan({dir});
     });
@@ -994,12 +1012,14 @@ void MainWindow::onScanFinished(int added, int updated)
     loadArtists();
     m_settingsWindow->setScanStatus(
         QString("Last scan: %1 added, %2 updated").arg(added).arg(updated));
+    statusBar()->showMessage(
+        QString("Scan complete: %1 added, %2 updated").arg(added).arg(updated), 5000);
 }
 
 void MainWindow::onRefreshClicked()
 {
     loadArtists();
-    m_statusLabel->setText("Library refreshed.");
+    statusBar()->showMessage("Library refreshed.", 4000);
 }
 
 // ---------------------------------------------------------------------------
