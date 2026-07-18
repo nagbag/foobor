@@ -1,14 +1,11 @@
-<table>
-  <tr>
-    <td width="100%" style="border: none;">
-      <h1>foobor</h1>
-      <p>A foobar2000-like music player for Linux.</p>
-    </td>
-    <td style="border: none;">
-      <img src="./img/logo_light_2k.png" alt="Foobor logo" title="Foobor" height="120" max-width="none" />
-    </td>
-  </tr>
-</table>
+
+<img src="./img/logo_light_2k.png" alt="Foobor logo" width="225" title="Foobor" align="right" height="60" />
+
+
+# foobor
+
+
+A foobar2000-like music player for Linux. 
 
 <div align="center">
 <img alt="" title="Nothing is playing" src="./img/dormant.png" width="97%"/>
