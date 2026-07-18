@@ -1,5 +1,5 @@
 
-<img src="./img/logo_light_2k.png" alt="Foobor logo" width="225" title="Foobor" align="right" height="60" />
+<img src="./img/logo_light_2k.png" alt="Foobor logo" title="Foobor" align="right" height="200" />
 
 
 # foobor
