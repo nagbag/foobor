@@ -1,7 +1,6 @@
-<h1 align="left">
-  <img src="./img/logo_light_2k.png" alt="Foobor logo" title="Foobor" align="right" height="90" />
-  <span style="font-size: 48px;">foobor</span>
-</h1>
+<img src="./img/logo_light_2k.png" alt="Foobor logo" title="Foobor" align="right" height="120" />
+
+<div style="font-size: 2.25em; font-weight: bold; margin-bottom: 16px;">foobor</div>
 
 A foobar2000-like music player for Linux.
 
