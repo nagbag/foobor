@@ -42,6 +42,7 @@ add_executable(musicplayer
     src/albumlistmodel.cpp src/albumlistmodel.h
     src/albumtiledelegate.cpp src/albumtiledelegate.h
     src/albumgridview.cpp src/albumgridview.h
+    src/icons.qrc
 )
 
 target_include_directories(musicplayer PRIVATE

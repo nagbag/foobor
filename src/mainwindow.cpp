@@ -291,7 +291,7 @@ MainWindow::~MainWindow()
 // ---------------------------------------------------------------------------
 void MainWindow::setupUi()
 {
-    setWindowTitle("Music Player");
+    setWindowTitle("foobor");
 
     m_bgWidget = new BalatroBgWidget(this);
     setCentralWidget(m_bgWidget);

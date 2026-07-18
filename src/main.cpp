@@ -11,6 +11,11 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName("MusicPlayer");
     QCoreApplication::setApplicationName("musicplayer");
 
+    QIcon appIcon;
+    appIcon.addFile(":/icons/logo-128.png");
+    appIcon.addFile(":/icons/logo-256.png");
+    app.setWindowIcon(appIcon);
+
     MainWindow w;
     w.show();
     return app.exec();
