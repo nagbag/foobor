@@ -16,6 +16,8 @@ A foobar2000-like music player for Linux.
 <img alt="" title="Periphery" src="./img/periphery.png" width="97%"/>
 </div>
 
+![til](./img/akudama.gif)
+
 ## Features
 
 - Left/Right channel semi-customisable spectrum
