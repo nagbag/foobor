@@ -24,6 +24,7 @@
 #include <QListWidgetItem>
 #include <QPushButton>
 #include <QLabel>
+#include <QAction>
 #include <QThread>
 #include <QScrollArea>
 #include <QSlider>
@@ -64,6 +65,8 @@ private slots:
 
 private:
     void setupUi();
+    void setupMenuBar();
+    void applyPerformanceSettings();
     void loadArtists();
     void loadAlbumCovers(const QList<Database::AlbumGroup> &groups);
     void playTrack(const QString &filePath);
@@ -77,6 +80,11 @@ private:
 
     SettingsWindow *m_settingsWindow = nullptr;
     QPixmap         m_currentArtPixmap;
+
+    // View menu — kept in sync with Settings → Colours/Spectrum by
+    // applyPerformanceSettings(), which both surfaces now funnel through.
+    QAction *m_viewBgAnimAction   = nullptr;
+    QAction *m_viewSpecAnimAction = nullptr;
 
     void onSettingsClicked();
 

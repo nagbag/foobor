@@ -38,6 +38,13 @@ public slots:
     void setScanStatus(const QString &msg);
     void setScanProgress(const QString &msg);
 
+    // Extracted from the Library page's own button handlers so the new
+    // File → Library menu (MainWindow) can trigger identical behaviour
+    // instead of a second, drifting copy of the same logic.
+    void chooseLibraryFolderAndFullRescan();
+    void fullRescanSavedFolder();
+    void softRefreshSavedFolder();
+
 signals:
     void playlistSettingsChanged();
     void colourSettingsChanged();
@@ -56,6 +63,9 @@ signals:
 private:
 
     void saveAllSettings();   // called by the global Apply/OK bar; saves every page's pending changes
+    void refreshPerformanceCheckboxes();   // called from openPage(); keeps the two animation
+        // checkboxes correct if the View menu changed them
+        // since this dialog was last shown
     void buildPlaylistPage();
     void buildColoursPage();
     void buildSpectrumPage();

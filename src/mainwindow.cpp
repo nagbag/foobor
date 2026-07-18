@@ -36,6 +36,7 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QApplication>
+#include <QMenuBar>
 #include <QMenu>
 #include <QAction>
 #include <QStatusBar>
@@ -541,25 +542,9 @@ void MainWindow::setupUi()
     m_settingsWindow->setGstPlayer(m_gst);
     m_settingsWindow->setAttribute(Qt::WA_DeleteOnClose, false);
 
-    auto applyPerformanceSettings = [this]{
-        QSettings s("MusicPlayer", "musicplayer");
-        bool bgEnabled = s.value("background/animationsEnabled", true).toBool();
-        bool specEnabled = s.value("spectrum/animationsEnabled", true).toBool();
-        QString bgMode = s.value("background/stopMode", "minimized").toString();
-        QString specMode = s.value("spectrum/stopMode", "minimized").toString();
-
-        m_bgWidget->setAnimationsEnabled(bgEnabled);
-        m_bgWidget->setStopMode(bgMode == "notExposed"
-                                    ? BalatroBgWidget::StopMode::NotExposed : BalatroBgWidget::StopMode::Minimized);
-
-        m_spectrumAnalyzer->setEnabled(specEnabled);
-        m_spectrumWidget2->setAnimationsEnabled(specEnabled);
-        m_spectrumWidget2->setStopMode(specMode == "notExposed"
-                                           ? SpectrumWidget::StopMode::NotExposed : SpectrumWidget::StopMode::Minimized);
-    };
     applyPerformanceSettings();
     connect(m_settingsWindow, &SettingsWindow::performanceSettingsChanged,
-            this, applyPerformanceSettings);
+            this, &MainWindow::applyPerformanceSettings);
 
     connect(m_settingsWindow, &SettingsWindow::volumeSettingsChanged,
             this, &MainWindow::applyVolumeRange);
@@ -595,8 +580,95 @@ void MainWindow::setupUi()
     setTabOrder(m_browserWidget, m_albumGridView);
     setTabOrder(m_albumGridView, m_playlistView);
 
+    setupMenuBar();
+
     setupStatusBar();
     restoreLayout();
+}
+
+// ---------------------------------------------------------------------------
+void MainWindow::applyPerformanceSettings()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    bool bgEnabled = s.value("background/animationsEnabled", true).toBool();
+    bool specEnabled = s.value("spectrum/animationsEnabled", true).toBool();
+    QString bgMode = s.value("background/stopMode", "minimized").toString();
+    QString specMode = s.value("spectrum/stopMode", "minimized").toString();
+
+    m_bgWidget->setAnimationsEnabled(bgEnabled);
+    m_bgWidget->setStopMode(bgMode == "notExposed"
+                                ? BalatroBgWidget::StopMode::NotExposed : BalatroBgWidget::StopMode::Minimized);
+
+    m_spectrumAnalyzer->setEnabled(specEnabled);
+    m_spectrumWidget2->setAnimationsEnabled(specEnabled);
+    m_spectrumWidget2->setStopMode(specMode == "notExposed"
+                                       ? SpectrumWidget::StopMode::NotExposed : SpectrumWidget::StopMode::Minimized);
+
+    // Keep the View menu's checkable actions in sync regardless of which
+    // surface changed the setting — Settings dialog Apply/OK, or the menu
+    // itself. Guarded: this also runs once during setupUi(), right after
+    // m_settingsWindow exists but before setupMenuBar() has created these.
+    if (m_viewBgAnimAction)   m_viewBgAnimAction->setChecked(bgEnabled);
+    if (m_viewSpecAnimAction) m_viewSpecAnimAction->setChecked(specEnabled);
+}
+
+// ---------------------------------------------------------------------------
+// Standard File/Edit/View menu bar. Library actions delegate to
+// SettingsWindow — same folder-selection/rescan logic the Settings →
+// Library buttons already use, extracted there into named methods so both
+// callers share one implementation instead of two copies drifting apart.
+void MainWindow::setupMenuBar()
+{
+    // ── File ────────────────────────────────────────────────────────────────
+    QMenu *fileMenu = menuBar()->addMenu("&File");
+    QMenu *libraryMenu = fileMenu->addMenu("Library");
+
+    QAction *chooseFolderAct = libraryMenu->addAction("Choose library folder…");
+    connect(chooseFolderAct, &QAction::triggered,
+            m_settingsWindow, &SettingsWindow::chooseLibraryFolderAndFullRescan);
+
+    QAction *fullRescanAct = libraryMenu->addAction("Full rescan");
+    connect(fullRescanAct, &QAction::triggered,
+            m_settingsWindow, &SettingsWindow::fullRescanSavedFolder);
+
+    QAction *softRefreshAct = libraryMenu->addAction("Soft refresh");
+    connect(softRefreshAct, &QAction::triggered,
+            m_settingsWindow, &SettingsWindow::softRefreshSavedFolder);
+
+    fileMenu->addSeparator();
+
+    QAction *quitAct = fileMenu->addAction("&Quit");
+    quitAct->setShortcut(QKeySequence::Quit);
+    connect(quitAct, &QAction::triggered, qApp, &QApplication::quit);
+
+    // ── Edit ────────────────────────────────────────────────────────────────
+    QMenu *editMenu = menuBar()->addMenu("&Edit");
+    QAction *settingsAct = editMenu->addAction("Settings…");
+    connect(settingsAct, &QAction::triggered, this, [this]{
+        m_settingsWindow->openPage(SettingsWindow::PageLibrary);
+    });
+
+    // ── View ────────────────────────────────────────────────────────────────
+    QMenu *viewMenu = menuBar()->addMenu("&View");
+    QSettings s("MusicPlayer", "musicplayer");
+
+    m_viewBgAnimAction = viewMenu->addAction("Animated Background");
+    m_viewBgAnimAction->setCheckable(true);
+    m_viewBgAnimAction->setChecked(s.value("background/animationsEnabled", true).toBool());
+    connect(m_viewBgAnimAction, &QAction::toggled, this, [this](bool on){
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("background/animationsEnabled", on);
+        applyPerformanceSettings();
+    });
+
+    m_viewSpecAnimAction = viewMenu->addAction("Spectrum Animation");
+    m_viewSpecAnimAction->setCheckable(true);
+    m_viewSpecAnimAction->setChecked(s.value("spectrum/animationsEnabled", true).toBool());
+    connect(m_viewSpecAnimAction, &QAction::toggled, this, [this](bool on){
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("spectrum/animationsEnabled", on);
+        applyPerformanceSettings();
+    });
 }
 
 // ---------------------------------------------------------------------------

@@ -182,10 +182,22 @@ void SettingsWindow::saveAllSettings()
 
 void SettingsWindow::openPage(Page page)
 {
+    refreshPerformanceCheckboxes();
     m_categoryList->setCurrentRow(static_cast<int>(page));
     show();
     raise();
     activateWindow();
+}
+
+// Re-reads the two animation toggles from QSettings so the checkboxes are
+// correct even if the View menu (MainWindow) changed them since this
+// dialog was last shown — these are now writable from two places, and this
+// is the one function every path to opening the dialog goes through.
+void SettingsWindow::refreshPerformanceCheckboxes()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    m_bgAnimationsCheck->setChecked(s.value("background/animationsEnabled", true).toBool());
+    m_spectrumAnimationsCheck->setChecked(s.value("spectrum/animationsEnabled", true).toBool());
 }
 
 void SettingsWindow::updateSwatches(const QHash<QString, QColor> &swatches)
@@ -880,38 +892,46 @@ void SettingsWindow::buildLibraryPage()
     m_stack->addWidget(scrollArea);
 
     // ── Connections ──────────────────────────────────────────────────────────
-    connect(chooseFolderBtn, &QPushButton::clicked, this, [this]{
-        QString dir = QFileDialog::getExistingDirectory(
-            this, "Choose Music Folder",
-            QStandardPaths::writableLocation(QStandardPaths::MusicLocation));
-        if (dir.isEmpty()) return;
-        QSettings s("MusicPlayer", "musicplayer");
-        s.setValue("library/folder", dir);
-        m_libraryFolderLabel->setText(dir);
-        emit hardScanRequested(dir);
-    });
+    connect(chooseFolderBtn, &QPushButton::clicked,
+            this, &SettingsWindow::chooseLibraryFolderAndFullRescan);
+    connect(hardBtn, &QPushButton::clicked,
+            this, &SettingsWindow::fullRescanSavedFolder);
+    connect(softBtn, &QPushButton::clicked,
+            this, &SettingsWindow::softRefreshSavedFolder);
+}
 
-    connect(hardBtn, &QPushButton::clicked, this, [this]{
-        QSettings s("MusicPlayer", "musicplayer");
-        QString folder = s.value("library/folder", "").toString();
-        if (folder.isEmpty()) {
-            QMessageBox::warning(this, "No folder set",
-                                 "Please choose a library folder first.");
-            return;
-        }
-        emit hardScanRequested(folder);
-    });
+void SettingsWindow::chooseLibraryFolderAndFullRescan()
+{
+    QString dir = QFileDialog::getExistingDirectory(
+        this, "Choose Music Folder",
+        QStandardPaths::writableLocation(QStandardPaths::MusicLocation));
+    if (dir.isEmpty()) return;
+    QSettings s("MusicPlayer", "musicplayer");
+    s.setValue("library/folder", dir);
+    m_libraryFolderLabel->setText(dir);
+    emit hardScanRequested(dir);
+}
 
-    connect(softBtn, &QPushButton::clicked, this, [this]{
-        QSettings s("MusicPlayer", "musicplayer");
-        QString folder = s.value("library/folder", "").toString();
-        if (folder.isEmpty()) {
-            QMessageBox::warning(this, "No folder set",
-                                 "Please choose a library folder first.");
-            return;
-        }
-        emit softScanRequested(folder);
-    });
+void SettingsWindow::fullRescanSavedFolder()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    QString folder = s.value("library/folder", "").toString();
+    if (folder.isEmpty()) {
+        QMessageBox::warning(this, "No folder set", "Please choose a library folder first.");
+        return;
+    }
+    emit hardScanRequested(folder);
+}
+
+void SettingsWindow::softRefreshSavedFolder()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    QString folder = s.value("library/folder", "").toString();
+    if (folder.isEmpty()) {
+        QMessageBox::warning(this, "No folder set", "Please choose a library folder first.");
+        return;
+    }
+    emit softScanRequested(folder);
 }
 
 
