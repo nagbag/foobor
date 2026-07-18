@@ -1,8 +1,7 @@
 
- <summary>
-	<img src="./img/logo_light_2k.png" alt="Foobor logo" title="Foobor" align="right" height="200" />
-	<h1 style="display: inline;">foobor</h1>
- </summary>
+
+<img src="./img/logo_light_2k.png" alt="Foobor logo" title="Foobor" align="right" height="200" />
+<h1 style="display: inline;">foobor</h1>
 
 
 A foobar2000-like music player for Linux. 
