@@ -50,11 +50,12 @@ A foobar2000-like music player for Linux.
 	* [x] Draggable selection
 	* [x] Remove songs
 	* [x] Selection is effectively as tracks play in playlist, selection should stay still
-	- [ ] View and change tags
+	* [x] View tags
+	* [ ] Change tags
 	- [ ] Custom grouping
 	* [x] Right-click -> copy (path, name, artist, album artist)
 	* [x] Need a now playing icon for the columms
-		* [ ] Fix volume change on column update
+		* [x] Fix volume change on column update
 	* [ ] When clicking on an album to see it while currently in a playlist, make a copy of current playlist, allow restoration of that playlist
 * [ ] Browser
 	* [x] Make single-clicking an album replacing a playlist a toggle-able setting

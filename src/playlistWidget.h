@@ -92,8 +92,8 @@ protected:
 private:
     void rebuild();
     void refreshRow(int entryIndex);
-    QString resolveFormat(const QString &fmt, const PlaylistEntry &e) const;
-    QString resolveColumnText(const ColumnDef &col, int entryIndex, const PlaylistEntry &e) const;
+    void applyCurrentEntrySelection();
+    QString resolveFormat(const QString &fmt, const PlaylistEntry &e, int entryIndex = -1) const;
     void contextMenuEvent(QContextMenuEvent *event) override;
     void buildCopyMenu(QMenu &parentMenu, const QList<int> &indices);
 

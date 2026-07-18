@@ -228,19 +228,38 @@ void PlaylistWidget::setCurrentRow(int gstIndex)
 
     if (!targetItem) return;   // not in the playlist — nothing to select/scroll to either
 
-    // Deliberately not setCurrentItem() — it selects without clearing,
-    // which is the accumulating-selection bug this replaced a couple
-    // rounds back. selectionModel() gives independent control: current
-    // always moves (MainWindow needs it for now-playing art/ReplayGain
-    // regardless of this setting), selection only moves when asked, and
-    // replaces rather than adds when it does.
-    QModelIndex idx = indexFromItem(targetItem);
+    applyCurrentEntrySelection();
+    scrollToItem(targetItem);
+}
+
+// Re-applies m_currentEntryIndex's current/selection state to whichever
+// QTreeWidgetItem now represents that entry. Shared by setCurrentRow()
+// (a new track started) and rebuild() (every item was just destroyed and
+// recreated — clear() drops Qt's own currentItem() with nothing restoring
+// it, which was the actual cause of the ReplayGain/volume reset above).
+//
+// Deliberately not setCurrentItem() — it selects without clearing, which
+// is the accumulating-selection bug fixed a couple of rounds back.
+// selectionModel() gives independent control: current always moves
+// (MainWindow needs it for now-playing art/ReplayGain regardless of this
+// setting), selection only moves when the setting says so, and replaces
+// rather than adds when it does.
+void PlaylistWidget::applyCurrentEntrySelection()
+{
+    if (m_currentEntryIndex < 0) return;
+
+    QTreeWidgetItem *item = nullptr;
+    for (auto it = m_itemToEntry.begin(); it != m_itemToEntry.end(); ++it) {
+        if (it.value() == m_currentEntryIndex) { item = it.key(); break; }
+    }
+    if (!item) return;
+
+    QModelIndex idx = indexFromItem(item);
     QSettings s("MusicPlayer", "musicplayer");
     if (s.value("playlist/selectionFollowsPlayback", true).toBool())
         selectionModel()->setCurrentIndex(idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     else
         selectionModel()->setCurrentIndex(idx, QItemSelectionModel::NoUpdate);
-    scrollToItem(targetItem);
 }
 
 void PlaylistWidget::keyPressEvent(QKeyEvent *event)
@@ -302,7 +321,7 @@ void PlaylistWidget::rebuild()
     QString lastGroup;
     for (int i = 0; i < m_entries.size(); ++i) {
         const PlaylistEntry &e = m_entries[i];
-        QString group = resolveFormat(m_groupingFormat, e);
+        QString group = resolveFormat(m_groupingFormat, e, i);
 
         if (group != lastGroup) {
             lastGroup = group;
@@ -320,7 +339,7 @@ void PlaylistWidget::rebuild()
 
         auto *row = new QTreeWidgetItem(this);
         for (int col = 0; col < m_columns.size(); ++col) {
-            QString text = resolveColumnText(m_columns[col], i, e);
+            QString text = resolveFormat(m_columns[col].pattern, e, i);
             row->setText(col, text);
             row->setTextAlignment(col, m_columns[col].alignment | Qt::AlignVCenter);
         }
@@ -330,75 +349,29 @@ void PlaylistWidget::rebuild()
     // fprintf(stderr, "building items took %lld ms\n", timer.elapsed()); timer.restart();
     expandAll();
     // fprintf(stderr, "expandAll took %lld ms\n", timer.elapsed()); timer.restart();
+
+    // Deliberately not scrolling here, unlike setCurrentRow() — a
+    // settings/reorder-triggered rebuild shouldn't yank the viewport just
+    // because it's re-marking the already-visible playing row as current.
+    applyCurrentEntrySelection();
+
     setUpdatesEnabled(true);
     // fprintf(stderr, "setUpdatesEnabled took %lld ms\n", timer.elapsed());
 }
 
-// ---------------------------------------------------------------------------
-QString PlaylistWidget::resolveFormat(const QString &fmt, const PlaylistEntry &e) const
+QString PlaylistWidget::resolveFormat(const QString &fmt, const PlaylistEntry &e, int entryIndex) const
 {
     TitleFormatTrack t = TitleFormatTrack::fromEntry(e);
+    // isplaying is runtime playback state, not something a PlaylistEntry
+    // carries — inject it here so it's a real field the parser can use in
+    // %isplaying% and $if(%isplaying%,...) anywhere, not a column-only
+    // special case. entryIndex >= 0 guard matters specifically when
+    // nothing's playing (m_currentEntryIndex == -1): a caller that didn't
+    // pass an index shouldn't accidentally match that.
+    t.fields["isplaying"] = (entryIndex >= 0 && entryIndex == m_currentEntryIndex)
+                                ? QStringLiteral("1") : QString();
     return TitleFormatter::evaluate(fmt, t);
 }
-
-// Finds the two comma-separated arguments of a $if(...) call, starting
-// right after the opening paren and condition (pos = index right after the
-// "$if(%isplaying%," prefix). Tracks paren depth so a nested call inside
-// either branch doesn't get mistaken for the outer $if's own comma/close.
-// Returns false if the pattern runs out before both are found.
-static bool findIfArgs(const QString &pattern, int pos, int &thenEnd, int &closeParen)
-{
-    int depth = 0;
-    thenEnd = -1;
-    for (int i = pos; i < pattern.length(); ++i) {
-        QChar c = pattern.at(i);
-        if (c == '(') {
-            ++depth;
-        } else if (c == ')') {
-            if (depth == 0) { closeParen = i; return thenEnd >= 0; }
-            --depth;
-        } else if (c == ',' && depth == 0 && thenEnd < 0) {
-            thenEnd = i;
-        }
-    }
-    return false;
-}
-
-QString PlaylistWidget::resolveColumnText(const ColumnDef &col, int entryIndex, const PlaylistEntry &e) const
-{
-    static const QString kIfIsPlayingPrefix = "$if(%isplaying%,";
-    bool isPlaying = (entryIndex == m_currentEntryIndex);
-
-    int startIdx = col.pattern.indexOf(kIfIsPlayingPrefix);
-    if (startIdx >= 0) {
-        int condEnd = startIdx + kIfIsPlayingPrefix.length();
-        int thenEnd = -1, closeParen = -1;
-        if (findIfArgs(col.pattern, condEnd, thenEnd, closeParen)) {
-            QString branch = isPlaying
-                                 ? col.pattern.mid(condEnd, thenEnd - condEnd)
-                                 : col.pattern.mid(thenEnd + 1, closeParen - thenEnd - 1);
-            // Splice the chosen branch back into whatever surrounds the
-            // $if(...) call, then resolve the whole thing in one pass, so
-            // both outside text and tokens inside the branch evaluate.
-            QString spliced = col.pattern.left(startIdx) + branch + col.pattern.mid(closeParen + 1);
-            return resolveFormat(spliced, e);
-        }
-        // Malformed — unbalanced parens or missing comma. Fall through
-        // rather than showing nothing.
-    }
-
-    if (col.pattern.contains("%isplaying%")) {
-        // Bare %isplaying%, or a $if(...) shape not recognised above:
-        // substitute the raw value per the spec you linked ("1"/empty) and
-        // let the rest of the pattern evaluate normally.
-        QString substituted = col.pattern;
-        substituted.replace("%isplaying%", isPlaying ? "1" : QString());
-        return resolveFormat(substituted, e);
-    }
-
-    return resolveFormat(col.pattern, e);
-}
-
 void PlaylistWidget::buildCopyMenu(QMenu &parentMenu, const QList<int> &indices)
 {
     QMenu *copyMenu = parentMenu.addMenu("Copy");
@@ -438,7 +411,7 @@ void PlaylistWidget::buildCopyMenu(QMenu &parentMenu, const QList<int> &indices)
         connect(act, &QAction::triggered, this, [this, indices, token] {
             QStringList lines;
             for (int idx : indices)
-                lines << resolveFormat(token, m_entries[idx]);
+                lines << resolveFormat(token, m_entries[idx], idx);
             QGuiApplication::clipboard()->setText(lines.join('\n'));
         });
     };
@@ -466,7 +439,7 @@ void PlaylistWidget::buildCopyMenu(QMenu &parentMenu, const QList<int> &indices)
         QString token = "%" + key + "%";
         bool presentOnAnySelected = false;
         for (int idx : indices) {
-            if (!resolveFormat(token, m_entries[idx]).isEmpty()) { presentOnAnySelected = true; break; }
+            if (!resolveFormat(token, m_entries[idx], idx).isEmpty()) { presentOnAnySelected = true; break; }
         }
         if (!presentOnAnySelected) continue;   // e.g. %genre% on an untagged file — don't offer to copy nothing
 
@@ -566,7 +539,7 @@ void PlaylistWidget::refreshRow(int entryIndex)
             const PlaylistEntry &e = m_entries[entryIndex];
             QTreeWidgetItem *row = it.key();
             for (int col = 0; col < m_columns.size(); ++col)
-                row->setText(col, resolveColumnText(m_columns[col], entryIndex, e));
+                row->setText(col, resolveFormat(m_columns[col].pattern, e, entryIndex));
             return;
         }
     }
