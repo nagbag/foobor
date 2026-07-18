@@ -1,3 +1,5 @@
+<img src="./img/logo_light_2k.png" alt="Foobor logo" title="Foobor" align="right" height="60" />
+
 # foobor
 
 A foobar2000-like music player for Linux.
