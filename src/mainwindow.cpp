@@ -3,6 +3,7 @@
 #include "palettegenerator.h"
 //#include "doubleClick.h"
 #include "tagLoader.h"
+#include "tagEditorDialog.h"
 #include "lyricsloader.h"
 #include "lyricswidget.h"
 #include "browserwidget.h"
@@ -507,6 +508,30 @@ void MainWindow::setupUi()
 
     connect(m_playlistView, &PlaylistWidget::settingsRequested, this, [this]{
         m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
+    });
+
+connect(m_playlistView, &PlaylistWidget::settingsRequested, this, [this]{
+        m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
+    });
+
+    connect(m_playlistView, &PlaylistWidget::editTagsRequested, this, [this](const QString &filePath){
+        auto *dlg = new TagEditorDialog(filePath, this);
+        if (!dlg->isValid()) { dlg->deleteLater(); return; }
+
+        connect(dlg, &TagEditorDialog::tagsSaved, this,
+                [this](const QString &path, const QHash<QString,QString> &tags){
+                    QString rawTitle = tags.value("title");
+                    QString title = rawTitle.trimmed().isEmpty() ? QFileInfo(path).baseName() : rawTitle;
+                    int trackNum = tags.value("tracknumber").section('/', 0, 0).toInt();
+                    int discNum  = tags.contains("discnumber")
+                                       ? tags.value("discnumber").section('/', 0, 0).toInt()
+                                       : 1;
+                    m_db->updateTrackTagFields(path, title, trackNum, discNum);
+                    m_playlistView->applyTagEdit(path, tags);
+                });
+
+        dlg->exec();
+        dlg->deleteLater();
     });
 
     connect(m_playlistView, &PlaylistWidget::entriesChanged, this, [this]{

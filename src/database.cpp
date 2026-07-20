@@ -313,6 +313,26 @@ bool Database::trackNeedsUpdate(const QString &filePath, qint64 mtime)
     return q.value(0).toLongLong() != mtime;
 }
 
+bool Database::updateTrackTagFields(const QString &filePath, const QString &title,
+                                    int trackNumber, int discNumber)
+{
+    qint64 mtime = QFileInfo(filePath).lastModified().toSecsSinceEpoch();
+
+    QSqlQuery q(m_db);
+    q.prepare("UPDATE tracks SET title = ?, track_number = ?, disc_number = ?, "
+              "file_mtime = ? WHERE file_path = ?");
+    q.addBindValue(title);
+    q.addBindValue(trackNumber);
+    q.addBindValue(discNumber);
+    q.addBindValue(mtime);
+    q.addBindValue(filePath);
+    if (!q.exec()) {
+        qWarning() << "updateTrackTagFields error:" << q.lastError().text();
+        return false;
+    }
+    return q.numRowsAffected() > 0;
+}
+
 QList<Artist> Database::allArtists()
 {
 

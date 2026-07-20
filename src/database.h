@@ -59,6 +59,13 @@ public:
     // Check if a file needs re-scanning (mtime changed)
     bool trackNeedsUpdate(const QString &filePath, qint64 mtime);
 
+    // Updates the DB-backed fields the tag editor can change without a
+    // rescan: title, track/disc number, and mtime (so a later scan doesn't
+    // see this file as "changed" and redundantly reprocess it). Single row,
+    // no shared-row implications. Returns false if no track has this path.
+    bool updateTrackTagFields(const QString &filePath, const QString &title,
+                              int trackNumber, int discNumber);
+
     void clearAll();
 
     // album creation date

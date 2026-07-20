@@ -43,6 +43,7 @@ add_executable(musicplayer
     src/albumtiledelegate.cpp src/albumtiledelegate.h
     src/albumgridview.cpp src/albumgridview.h
     src/icons.qrc
+    src/tagEditorDialog.cpp src/tagEditorDialog.h
 )
 
 target_include_directories(musicplayer PRIVATE

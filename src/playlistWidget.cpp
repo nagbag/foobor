@@ -491,7 +491,21 @@ void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event)
     }
 
     if (!selectedIndices.isEmpty()) {
-        buildCopyMenu(menu, selectedIndices);
+        QMenu *tagsMenu = menu.addMenu("Tags");
+
+        // Edit only makes sense for one track at a time — no multi-track
+        // tag editing yet, so the action is absent rather than disabled.
+        if (selectedIndices.size() == 1) {
+            QString path = m_entries[selectedIndices.first()].filePath;
+            QAction *editAct = tagsMenu->addAction("Edit…");
+            connect(editAct, &QAction::triggered, this, [this, path]{
+                emit editTagsRequested(path);
+            });
+            tagsMenu->addSeparator();
+        }
+
+        buildCopyMenu(*tagsMenu, selectedIndices);
+
         menu.addSeparator();
 
         QString label = selectedIndices.size() == 1
@@ -530,6 +544,44 @@ void PlaylistWidget::updateEntryTags(int index, QHash<QString,QString> tags)
     } else {
         refreshRow(index);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Called after TagEditorDialog saves — updates extraTags AND the mirrored
+// structured fields (title/artist/album/genre/track/disc) so the row is
+// correct regardless of which one TitleFormatTrack::fromEntry prioritises.
+void PlaylistWidget::applyTagEdit(const QString &filePath, const QHash<QString, QString> &tags)
+{
+    bool groupingAffected = false;
+    QList<int> touched;
+
+    for (int i = 0; i < m_entries.size(); ++i) {
+        if (m_entries[i].filePath != filePath) continue;
+
+        PlaylistEntry &e = m_entries[i];
+        e.extraTags = tags;
+
+        if (tags.contains("title"))       e.title  = tags.value("title");
+        if (tags.contains("album"))       e.album  = tags.value("album");
+        if (tags.contains("genre"))       e.genre  = tags.value("genre");
+        if (tags.contains("albumartist")) e.artist = tags.value("albumartist");
+        else if (tags.contains("artist")) e.artist = tags.value("artist");
+        if (tags.contains("tracknumber")) e.trackNumber = tags.value("tracknumber").section('/', 0, 0).toInt();
+        if (tags.contains("discnumber"))  e.discNumber  = tags.value("discnumber").section('/', 0, 0).toInt();
+
+        for (auto it = tags.constBegin(); it != tags.constEnd(); ++it)
+            if (m_groupingFormat.contains("%" + it.key() + "%"))
+                groupingAffected = true;
+
+        touched << i;
+    }
+
+    if (touched.isEmpty()) return;
+
+    if (groupingAffected)
+        rebuild();
+    else
+        for (int i : touched) refreshRow(i);
 }
 
 void PlaylistWidget::refreshRow(int entryIndex)

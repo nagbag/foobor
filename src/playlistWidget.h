@@ -72,10 +72,19 @@ signals:
     // album grid. albumIds is already in on-screen order.
     void albumsDroppedAt(QList<int> albumIds, int atTrackIndex);
 
+    // Emitted for Tags → Edit… (single-track selection only).
+    void editTagsRequested(const QString &filePath);
+
+
 public slots:
     void updateEntryTags(int index, QHash<QString,QString> tags);
     void invertSelection();
     void removeSelected();
+
+    // Applies a completed tag edit (from TagEditorDialog, via MainWindow)
+    // to every playlist row showing this file — there can be more than one
+    // if the same track is in the playlist twice.
+    void applyTagEdit(const QString &filePath, const QHash<QString,QString> &tags);
 
 private slots:
     void saveHeaderState();
