@@ -76,6 +76,7 @@ A foobar2000-like music player for Linux.
 	- [ ] Outlines should be not just white since sometimes that is hard to see
 	- [ ] Add right-click menu that allows playing and queuing
 - [ ] Progress bar make smoother with short tracks.
+- [ ] Spectrum and colours should not just pause when toggled off, they should disappear
 
 
 ### Short-Term

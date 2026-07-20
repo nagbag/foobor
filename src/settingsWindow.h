@@ -1,6 +1,6 @@
 #pragma once
 #include <QDialog>
-#include <QListWidget>
+#include <QTreeWidget>
 #include <QStackedWidget>
 #include <QCheckBox>
 #include <QLineEdit>
@@ -24,7 +24,10 @@ class SettingsWindow : public QDialog
 {
     Q_OBJECT
 public:
-    enum Page { PagePlaylist = 0, PageColours = 1, PageSpectrum = 2, PageLibrary = 3, PageShortcuts = 4 };
+    enum Page {
+        PagePlaylist = 0, PageColours = 1, PageSpectrum = 2, PageLibrary = 3, PageShortcuts = 4,
+        PageGeneral = 5, PagePlayback = 6, PageAlbumBrowser = 7
+    };
     explicit SettingsWindow(QWidget *parent = nullptr);
 
     void openPage(Page page);
@@ -79,6 +82,9 @@ private:
     void applySpectrumSettings();   // pushes UI values → SpectrumWidget + saves
 
     void buildLibraryPage();
+    void buildGeneralPage();
+    void buildPlaybackPage();
+    void buildAlbumBrowserPage();
 
     void buildShortcutsPage();
     void addShortcutRow(const QString &actionId, const QString &key, bool global);
@@ -93,7 +99,7 @@ private:
     // Library page
     QLabel      *m_libraryFolderLabel = nullptr;
 
-    QListWidget    *m_categoryList;
+    QTreeWidget    *m_categoryList;
     QStackedWidget *m_stack;
 
     // Playlist page

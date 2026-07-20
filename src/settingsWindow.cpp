@@ -56,14 +56,43 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
-    m_categoryList = new QListWidget(this);
+    m_categoryList = new QTreeWidget(this);
     m_categoryList->setFixedWidth(150);
     m_categoryList->setFrameShape(QFrame::NoFrame);
-    m_categoryList->addItem("Playlist");
-    m_categoryList->addItem("Colours");
-    m_categoryList->addItem("Spectrum");
-    m_categoryList->addItem("Library");
-    m_categoryList->addItem("Shortcuts");
+    m_categoryList->setHeaderHidden(true);
+
+    auto addTopLevelPage = [this](const QString &label, Page page) {
+        auto *item = new QTreeWidgetItem(m_categoryList, {label});
+        item->setData(0, Qt::UserRole, static_cast<int>(page));
+        return item;
+    };
+    auto addHeader = [this](QTreeWidgetItem *parent, const QString &label) {
+        auto *item = parent ? new QTreeWidgetItem(parent, {label})
+                            : new QTreeWidgetItem(m_categoryList, {label});
+        item->setData(0, Qt::UserRole, -1);   // header only, not a page
+        return item;
+    };
+    auto addChildPage = [](QTreeWidgetItem *parent, const QString &label, Page page) {
+        auto *item = new QTreeWidgetItem(parent, {label});
+        item->setData(0, Qt::UserRole, static_cast<int>(page));
+        return item;
+    };
+
+    addTopLevelPage("General",  PageGeneral);
+    addTopLevelPage("Playback", PagePlayback);
+
+    auto *uiItem = addHeader(nullptr, "User Interface");
+    addChildPage(uiItem, "Album browser", PageAlbumBrowser);
+    addChildPage(uiItem, "Playlist",      PagePlaylist);
+    auto *visualisationsItem = addHeader(uiItem, "Visualisations");
+    addChildPage(visualisationsItem, "Colours",  PageColours);
+    addChildPage(visualisationsItem, "Spectrum", PageSpectrum);
+    uiItem->setExpanded(true);
+    visualisationsItem->setExpanded(true);
+
+    addTopLevelPage("Library",   PageLibrary);
+    addTopLevelPage("Shortcuts", PageShortcuts);
+
     root->addWidget(m_categoryList);
 
     auto *sep = new QFrame(this);
@@ -76,15 +105,23 @@ SettingsWindow::SettingsWindow(QWidget *parent)
 
     outer->addLayout(root, 1);
 
-    buildPlaylistPage();   // index 0
-    buildColoursPage();    // index 1
-    buildSpectrumPage();   // index 2
-    buildLibraryPage();    // index 3
-    buildShortcutsPage();   // index 4
+    buildPlaylistPage();      // index 0
+    buildColoursPage();       // index 1
+    buildSpectrumPage();      // index 2
+    buildLibraryPage();       // index 3
+    buildShortcutsPage();     // index 4
+    buildGeneralPage();       // index 5
+    buildPlaybackPage();      // index 6
+    buildAlbumBrowserPage();  // index 7
 
-    connect(m_categoryList, &QListWidget::currentRowChanged,
-            m_stack, &QStackedWidget::setCurrentIndex);
-    m_categoryList->setCurrentRow(0);
+    connect(m_categoryList, &QTreeWidget::currentItemChanged, this,
+            [this](QTreeWidgetItem *current, QTreeWidgetItem *) {
+                if (!current) return;
+                int page = current->data(0, Qt::UserRole).toInt();
+                if (page >= 0)   // ignore the "Visualisations" header itself
+                    m_stack->setCurrentIndex(page);
+            });
+    m_categoryList->setCurrentItem(m_categoryList->topLevelItem(0));   // General
 
     // ── Global Ok / Apply / Cancel — applies every page's pending changes ──
     auto *bottomSep = new QFrame(this);
@@ -180,10 +217,29 @@ void SettingsWindow::saveAllSettings()
     emit shortcutsChanged();
 }
 
+static QTreeWidgetItem *findPageItem(QTreeWidgetItem *item, int page)
+{
+    if (item->data(0, Qt::UserRole).toInt() == page)
+        return item;
+    for (int i = 0; i < item->childCount(); ++i)
+        if (QTreeWidgetItem *found = findPageItem(item->child(i), page))
+            return found;
+    return nullptr;
+}
+
 void SettingsWindow::openPage(Page page)
 {
     refreshPerformanceCheckboxes();
-    m_categoryList->setCurrentRow(static_cast<int>(page));
+
+    for (int i = 0; i < m_categoryList->topLevelItemCount(); ++i) {
+        if (QTreeWidgetItem *found = findPageItem(m_categoryList->topLevelItem(i), static_cast<int>(page))) {
+            for (QTreeWidgetItem *ancestor = found->parent(); ancestor; ancestor = ancestor->parent())
+                ancestor->setExpanded(true);
+            m_categoryList->setCurrentItem(found);
+            break;
+        }
+    }
+
     show();
     raise();
     activateWindow();
@@ -648,7 +704,12 @@ void SettingsWindow::buildSpectrumPage()
         m_spFreqAmpScale->setValue(2.0);
     });
 
-    m_stack->addWidget(page);
+    auto *scrollArea = new QScrollArea;
+    scrollArea->setWidget(page);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_stack->addWidget(scrollArea);
 }
 void SettingsWindow::buildLibraryPage()
 {
@@ -685,76 +746,57 @@ void SettingsWindow::buildLibraryPage()
     m_libraryScanStatusLabel->setStyleSheet("color: #aaa; font-size: 11px;");
     vbox->addWidget(m_libraryScanStatusLabel);
 
-    auto *suffixGroup = new QGroupBox("Album variant grouping");
-    auto *suffixVbox  = new QVBoxLayout(suffixGroup);
+    vbox->addStretch();
 
-    m_groupVariantsCheck = new QCheckBox("Group album variants together");
-    suffixVbox->addWidget(m_groupVariantsCheck);
+    auto *scrollArea = new QScrollArea;
+    scrollArea->setWidget(page);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_stack->addWidget(scrollArea);
 
-    auto *primaryRow = new QHBoxLayout;
-    primaryRow->addWidget(new QLabel("Position grouped album using:"));
-    m_variantPrimaryCombo = new QComboBox;
-    m_variantPrimaryCombo->addItem("First (original) release",  "first");
-    m_variantPrimaryCombo->addItem("Last (most recent) release", "last");
-    primaryRow->addWidget(m_variantPrimaryCombo, 1);
-    suffixVbox->addLayout(primaryRow);
+    // ── Connections ──────────────────────────────────────────────────────────
+    connect(chooseFolderBtn, &QPushButton::clicked,
+            this, &SettingsWindow::chooseLibraryFolderAndFullRescan);
+    connect(hardBtn, &QPushButton::clicked,
+            this, &SettingsWindow::fullRescanSavedFolder);
+    connect(softBtn, &QPushButton::clicked,
+            this, &SettingsWindow::softRefreshSavedFolder);
+}
 
-    auto *primaryHint = new QLabel(
-        "Only affects sort position — e.g. lets a remaster slot in at its original "
-        "release date instead of the reissue date. What's actually shown and played "
-        "is controlled by \"Default variant\" below.");
-    primaryHint->setWordWrap(true);
-    primaryHint->setStyleSheet("color: #888; font-size: 11px;");
-    suffixVbox->addWidget(primaryHint);
+void SettingsWindow::buildGeneralPage()
+{
+    auto *page = new QWidget;
+    auto *vbox = new QVBoxLayout(page);
+    vbox->setContentsMargins(12, 12, 12, 12);
+    vbox->setSpacing(12);
 
-    auto *defaultRow = new QHBoxLayout;
-    defaultRow->addWidget(new QLabel("Default variant (shown and played):"));
-    m_variantDefaultCombo = new QComboBox;
-    m_variantDefaultCombo->addItem("First (original) release",   "first");
-    m_variantDefaultCombo->addItem("Last (most recent) release",  "last");
-    defaultRow->addWidget(m_variantDefaultCombo, 1);
-    suffixVbox->addLayout(defaultRow);
+    auto *statusBarGroup = new QGroupBox("Status bar");
+    auto *statusBarVbox  = new QVBoxLayout(statusBarGroup);
 
-    auto *defaultHint = new QLabel(
-        "Which variant's art, title, year, and tracks actually show and play — "
-        "independent of where it's positioned above. Right-click an album any time to switch.");
-    defaultHint->setWordWrap(true);
-    defaultHint->setStyleSheet("color: #888; font-size: 11px;");
-    suffixVbox->addWidget(defaultHint);
+    m_showStatusBarCheck = new QCheckBox(
+        "Show status bar (playback state, time, format, ReplayGain)");
+    QSettings sbs("MusicPlayer", "musicplayer");
+    m_showStatusBarCheck->setChecked(sbs.value("statusbar/visible", true).toBool());
+    statusBarVbox->addWidget(m_showStatusBarCheck);
 
-    auto *suffixHint = new QLabel(
-        "One suffix per line. Albums whose titles differ only by these suffixes "
-        "(in brackets) will be grouped together, e.g. \"Deluxe\", \"Instrumental\".");
-    suffixHint->setWordWrap(true);
-    suffixHint->setStyleSheet("color: #888; font-size: 11px;");
-    suffixVbox->addWidget(suffixHint);
+    vbox->addWidget(statusBarGroup);
+    vbox->addStretch();
 
-    m_suffixEdit = new QPlainTextEdit;
-    m_suffixEdit->setFixedHeight(120);
-    QSettings qs("MusicPlayer", "musicplayer");
-    m_suffixEdit->setPlainText(qs.value("library/variantSuffixes",
-                                        "Deluxe\nDeluxe Edition\nDeluxe Version\nInstrumental\nAcoustic\n"
-                                        "Acoustic Version\nBonus Track Edition\nRemastered\nRemaster\n"
-                                        "Anniversary Edition\nExpanded Edition\nSpecial Edition").toString());
-    suffixVbox->addWidget(m_suffixEdit);
+    auto *scrollArea = new QScrollArea;
+    scrollArea->setWidget(page);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_stack->addWidget(scrollArea);
+}
 
-    m_groupVariantsCheck->setChecked(qs.value("library/groupVariants", true).toBool());
-    int primaryIdx = m_variantPrimaryCombo->findData(qs.value("library/variantPrimary", "last").toString());
-    m_variantPrimaryCombo->setCurrentIndex(primaryIdx >= 0 ? primaryIdx : 0);
-
-    int defaultIdx = m_variantDefaultCombo->findData(
-        qs.value("library/variantDefault", "last").toString());
-    m_variantDefaultCombo->setCurrentIndex(defaultIdx >= 0 ? defaultIdx : 0);
-
-    auto updateVariantSubControls = [this](bool enabled){
-        m_variantPrimaryCombo->setEnabled(enabled);
-        m_suffixEdit->setEnabled(enabled);
-        m_variantDefaultCombo->setEnabled(enabled);
-    };
-    updateVariantSubControls(m_groupVariantsCheck->isChecked());
-    connect(m_groupVariantsCheck, &QCheckBox::toggled, this, updateVariantSubControls);
-
-    vbox->addWidget(suffixGroup);
+void SettingsWindow::buildPlaybackPage()
+{
+    auto *page = new QWidget;
+    auto *vbox = new QVBoxLayout(page);
+    vbox->setContentsMargins(12, 12, 12, 12);
+    vbox->setSpacing(12);
 
     auto *volGroup = new QGroupBox("Volume");
     auto *volForm  = new QFormLayout(volGroup);
@@ -828,17 +870,93 @@ void SettingsWindow::buildLibraryPage()
     m_rgPreampWithoutRG->setValue(qRound(rgs.value("replaygain/preampWithoutRG", 0.0).toDouble() * 10.0));
 
     vbox->addWidget(rgGroup);
+    vbox->addStretch();
 
-    auto *statusBarGroup = new QGroupBox("Status bar");
-    auto *statusBarVbox  = new QVBoxLayout(statusBarGroup);
+    auto *scrollArea = new QScrollArea;
+    scrollArea->setWidget(page);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_stack->addWidget(scrollArea);
+}
 
-    m_showStatusBarCheck = new QCheckBox(
-        "Show status bar (playback state, time, format, ReplayGain)");
-    QSettings sbs("MusicPlayer", "musicplayer");
-    m_showStatusBarCheck->setChecked(sbs.value("statusbar/visible", true).toBool());
-    statusBarVbox->addWidget(m_showStatusBarCheck);
+void SettingsWindow::buildAlbumBrowserPage()
+{
+    auto *page = new QWidget;
+    auto *vbox = new QVBoxLayout(page);
+    vbox->setContentsMargins(12, 12, 12, 12);
+    vbox->setSpacing(12);
 
-    vbox->addWidget(statusBarGroup);
+    auto *suffixGroup = new QGroupBox("Album variant grouping");
+    auto *suffixVbox  = new QVBoxLayout(suffixGroup);
+
+    m_groupVariantsCheck = new QCheckBox("Group album variants together");
+    suffixVbox->addWidget(m_groupVariantsCheck);
+
+    auto *primaryRow = new QHBoxLayout;
+    primaryRow->addWidget(new QLabel("Position grouped album using:"));
+    m_variantPrimaryCombo = new QComboBox;
+    m_variantPrimaryCombo->addItem("First (original) release",  "first");
+    m_variantPrimaryCombo->addItem("Last (most recent) release", "last");
+    primaryRow->addWidget(m_variantPrimaryCombo, 1);
+    suffixVbox->addLayout(primaryRow);
+
+    auto *primaryHint = new QLabel(
+        "Only affects sort position — e.g. lets a remaster slot in at its original "
+        "release date instead of the reissue date. What's actually shown and played "
+        "is controlled by \"Default variant\" below.");
+    primaryHint->setWordWrap(true);
+    primaryHint->setStyleSheet("color: #888; font-size: 11px;");
+    suffixVbox->addWidget(primaryHint);
+
+    auto *defaultRow = new QHBoxLayout;
+    defaultRow->addWidget(new QLabel("Default variant (shown and played):"));
+    m_variantDefaultCombo = new QComboBox;
+    m_variantDefaultCombo->addItem("First (original) release",   "first");
+    m_variantDefaultCombo->addItem("Last (most recent) release",  "last");
+    defaultRow->addWidget(m_variantDefaultCombo, 1);
+    suffixVbox->addLayout(defaultRow);
+
+    auto *defaultHint = new QLabel(
+        "Which variant's art, title, year, and tracks actually show and play — "
+        "independent of where it's positioned above. Right-click an album any time to switch.");
+    defaultHint->setWordWrap(true);
+    defaultHint->setStyleSheet("color: #888; font-size: 11px;");
+    suffixVbox->addWidget(defaultHint);
+
+    auto *suffixHint = new QLabel(
+        "One suffix per line. Albums whose titles differ only by these suffixes "
+        "(in brackets) will be grouped together, e.g. \"Deluxe\", \"Instrumental\".");
+    suffixHint->setWordWrap(true);
+    suffixHint->setStyleSheet("color: #888; font-size: 11px;");
+    suffixVbox->addWidget(suffixHint);
+
+    m_suffixEdit = new QPlainTextEdit;
+    m_suffixEdit->setFixedHeight(120);
+    QSettings qs("MusicPlayer", "musicplayer");
+    m_suffixEdit->setPlainText(qs.value("library/variantSuffixes",
+                                        "Deluxe\nDeluxe Edition\nDeluxe Version\nInstrumental\nAcoustic\n"
+                                        "Acoustic Version\nBonus Track Edition\nRemastered\nRemaster\n"
+                                        "Anniversary Edition\nExpanded Edition\nSpecial Edition").toString());
+    suffixVbox->addWidget(m_suffixEdit);
+
+    m_groupVariantsCheck->setChecked(qs.value("library/groupVariants", true).toBool());
+    int primaryIdx = m_variantPrimaryCombo->findData(qs.value("library/variantPrimary", "last").toString());
+    m_variantPrimaryCombo->setCurrentIndex(primaryIdx >= 0 ? primaryIdx : 0);
+
+    int defaultIdx = m_variantDefaultCombo->findData(
+        qs.value("library/variantDefault", "last").toString());
+    m_variantDefaultCombo->setCurrentIndex(defaultIdx >= 0 ? defaultIdx : 0);
+
+    auto updateVariantSubControls = [this](bool enabled){
+        m_variantPrimaryCombo->setEnabled(enabled);
+        m_suffixEdit->setEnabled(enabled);
+        m_variantDefaultCombo->setEnabled(enabled);
+    };
+    updateVariantSubControls(m_groupVariantsCheck->isChecked());
+    connect(m_groupVariantsCheck, &QCheckBox::toggled, this, updateVariantSubControls);
+
+    vbox->addWidget(suffixGroup);
 
     auto *albumBrowseGroup = new QGroupBox("Album Browsing");
     auto *albumBrowseVbox  = new QVBoxLayout(albumBrowseGroup);
@@ -890,14 +1008,6 @@ void SettingsWindow::buildLibraryPage()
     scrollArea->setFrameShape(QFrame::NoFrame);
     scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_stack->addWidget(scrollArea);
-
-    // ── Connections ──────────────────────────────────────────────────────────
-    connect(chooseFolderBtn, &QPushButton::clicked,
-            this, &SettingsWindow::chooseLibraryFolderAndFullRescan);
-    connect(hardBtn, &QPushButton::clicked,
-            this, &SettingsWindow::fullRescanSavedFolder);
-    connect(softBtn, &QPushButton::clicked,
-            this, &SettingsWindow::softRefreshSavedFolder);
 }
 
 void SettingsWindow::chooseLibraryFolderAndFullRescan()
