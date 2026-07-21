@@ -52,6 +52,12 @@ static QString coreTokenToPropertyKey(const QString &token, const QStringList &a
 
 static const QColor kKeepPlaceholderColor(140, 140, 140);
 
+// Value item Qt::UserRole — what kind of row this is, and therefore what
+// saving/double-click/editing should do with it.
+static constexpr int kNormalValue         = 0;   // real, editable value
+static constexpr int kKeepPlaceholder     = 1;   // "<keep>" — differs across files, leave alone
+static constexpr int kUnsupportedReadOnly = 2;   // TagLib can see it exists but can't expose it as text
+
 TagEditorDialog::TagEditorDialog(const QStringList &filePaths, QWidget *parent)
     : QDialog(parent), m_filePaths(filePaths)
 {
@@ -87,15 +93,17 @@ TagEditorDialog::TagEditorDialog(const QStringList &filePaths, QWidget *parent)
     connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int row, int column){
         if (column != 1) return;
         QTableWidgetItem *item = m_table->item(row, 1);
-        bool wasPlaceholder = item->data(Qt::UserRole).toBool();
+        int kind = item->data(Qt::UserRole).toInt();
+        if (kind == kUnsupportedReadOnly) return;   // nothing to show — see its tooltip
+
         QString key     = m_table->item(row, 0)->text();
-        QString initial = wasPlaceholder ? QString() : item->text();
+        QString initial = (kind == kKeepPlaceholder) ? QString() : item->text();
 
         TagValueEditDialog dlg(key, initial, this);
         if (dlg.exec() != QDialog::Accepted) return;
 
         item->setText(dlg.value());
-        item->setData(Qt::UserRole, false);
+        item->setData(Qt::UserRole, kNormalValue);
         item->setData(Qt::ForegroundRole, QVariant());
     });
 
@@ -130,9 +138,6 @@ TagEditorDialog::TagEditorDialog(const QStringList &filePaths, QWidget *parent)
 }
 
 // ---------------------------------------------------------------------------
-// Reads every file's PropertyMap, unions their keys, and flags any key
-// whose value differs across files (a missing key counts as "") as a
-// conflict — shown as the grey <keep> placeholder rather than a real value.
 bool TagEditorDialog::loadTags()
 {
     QList<TagLib::PropertyMap> perFileProps;
@@ -186,6 +191,19 @@ bool TagEditorDialog::loadTags()
         else          commonValue[key] = sharedValue;
     }
 
+    // Frames TagLib knows exist but can't expose as plain text (an ID3v2
+    // POPM/rating, PRIV, etc.) land in unsupportedData() instead of
+    // properties() — invisible to everything above. Surface them as
+    // read-only rows instead of silently dropping them. Embedded art
+    // (APIC / MP4 covr) is deliberately excluded — not really a "tag"
+    // here, and it'd otherwise show up on almost every file.
+    static const QSet<QString> kNoiseFrames = {"APIC", "PIC", "covr"};
+    QSet<QString> unsupportedKeys;
+    for (const TagLib::PropertyMap &props : perFileProps)
+        for (const TagLib::String &u : props.unsupportedData())
+            unsupportedKeys.insert(QString::fromStdString(u.to8Bit(true)));
+    unsupportedKeys.subtract(kNoiseFrames);
+
     QSettings s("MusicPlayer", "musicplayer");
     QString defaultCoreFields =
         "%title%\n%artist%\n%album%\n%albumartist%\n%track%\n%disc%\n%duration%\n%year%\n%genre%";
@@ -210,11 +228,17 @@ bool TagEditorDialog::loadTags()
     });
     ordered += remaining;
 
-    m_originalKeys = allKeysSet;
+    QStringList unsupportedOrdered;
+    for (const QString &k : unsupportedKeys) unsupportedOrdered << k;
+    std::sort(unsupportedOrdered.begin(), unsupportedOrdered.end());
+
+    m_originalKeys = allKeysSet;   // unsupported keys deliberately excluded — see saveTags()
 
     m_populating = true;
-    m_table->setRowCount(ordered.size());
-    for (int row = 0; row < ordered.size(); ++row) {
+    m_table->setRowCount(ordered.size() + unsupportedOrdered.size());
+
+    int row = 0;
+    for (; row < ordered.size(); ++row) {
         const QString &key = ordered[row];
 
         auto *keyItem = new QTableWidgetItem(key);
@@ -224,23 +248,42 @@ bool TagEditorDialog::loadTags()
         QTableWidgetItem *valueItem;
         if (conflicted.contains(key)) {
             valueItem = new QTableWidgetItem("<keep>");
-            valueItem->setData(Qt::UserRole, true);
+            valueItem->setData(Qt::UserRole, kKeepPlaceholder);
             valueItem->setForeground(kKeepPlaceholderColor);
         } else {
             valueItem = new QTableWidgetItem(commonValue.value(key));
+            valueItem->setData(Qt::UserRole, kNormalValue);
         }
         m_table->setItem(row, 1, valueItem);
     }
-    m_populating = false;
 
+    for (const QString &key : unsupportedOrdered) {
+        QString tip = key + " — not exposed as text by TagLib, can't be shown or edited here.";
+
+        auto *keyItem = new QTableWidgetItem(key);
+        keyItem->setFlags(keyItem->flags() & ~Qt::ItemIsEditable);
+        keyItem->setToolTip(tip);
+        m_table->setItem(row, 0, keyItem);
+
+        auto *valueItem = new QTableWidgetItem("<unsupported>");
+        valueItem->setFlags(valueItem->flags() & ~Qt::ItemIsEditable);
+        valueItem->setData(Qt::UserRole, kUnsupportedReadOnly);
+        valueItem->setForeground(kKeepPlaceholderColor);
+        valueItem->setToolTip(tip);
+        m_table->setItem(row, 1, valueItem);
+        ++row;
+    }
+
+    m_populating = false;
     return true;
 }
 
 // ---------------------------------------------------------------------------
-// Rows still showing <keep> are skipped entirely — every file keeps
-// whatever it already had. Every other row (real value, possibly blank) is
-// applied identically to every file: blank means erase, non-blank means
-// replace. Rows deleted via "Remove" since load/last save get erased too.
+// Rows still showing <keep> are skipped — every file keeps its own value.
+// Unsupported rows are skipped too — there's nothing to write. Every other
+// row (blank or not) is applied identically to every file; blank now means
+// "write a blank value", not "delete" — the Remove button (below) is the
+// only deliberate deletion path.
 bool TagEditorDialog::saveTags()
 {
     struct Edit { QString key; QString value; bool erase; };
@@ -250,13 +293,15 @@ bool TagEditorDialog::saveTags()
     for (int row = 0; row < m_table->rowCount(); ++row) {
         QString key = m_table->item(row, 0)->text().trimmed().toUpper();
         if (key.isEmpty()) continue;   // an "Add New" row the user never named
-        currentKeys.insert(key);
 
         QTableWidgetItem *valueItem = m_table->item(row, 1);
-        if (valueItem->data(Qt::UserRole).toBool()) continue;   // <keep> — untouched
+        int kind = valueItem->data(Qt::UserRole).toInt();
+        if (kind == kUnsupportedReadOnly) continue;   // never written — see loadTags()
 
-        QString value = valueItem->text();
-        edits << Edit{key, value, value.isEmpty()};
+        currentKeys.insert(key);
+        if (kind == kKeepPlaceholder) continue;
+
+        edits << Edit{key, valueItem->text(), false};
     }
 
     for (const QString &key : m_originalKeys - currentKeys)
@@ -264,6 +309,7 @@ bool TagEditorDialog::saveTags()
 
     bool anyFailed = false;
     QStringList unsupportedAll;
+    QStringList blankDroppedAll;
 
     for (const QString &path : m_filePaths) {
         TagLib::FileRef ref(path.toUtf8().constData());
@@ -288,6 +334,18 @@ bool TagEditorDialog::saveTags()
         }
 
         TagLib::PropertyMap after = ref.file()->properties();
+
+        // Some formats (Vorbis comments — FLAC/OGG/Opus, confirmed from
+        // source) silently refuse to store a blank value at all, and
+        // setProperties() doesn't flag it as unsupported either — so check
+        // directly by re-reading what actually landed on disk.
+        for (const Edit &e : edits) {
+            if (e.erase || !e.value.isEmpty()) continue;
+            TagLib::String tkey(e.key.toUtf8().constData(), TagLib::String::UTF8);
+            if (!after.contains(tkey) && !blankDroppedAll.contains(e.key))
+                blankDroppedAll << e.key;
+        }
+
         QHash<QString, QString> tagsNow;
         for (auto it = after.begin(); it != after.end(); ++it) {
             QString k = QString::fromStdString(it->first.to8Bit(true)).toLower();
@@ -305,6 +363,10 @@ bool TagEditorDialog::saveTags()
         QMessageBox::warning(this, "Edit Tags",
                              "This file format can't store these tags — they were skipped:\n"
                                  + unsupportedAll.join(", "));
+    if (!blankDroppedAll.isEmpty())
+        QMessageBox::warning(this, "Edit Tags",
+                             "This file format can't store a blank value, so these weren't written "
+                             "(non-blank values still work fine):\n" + blankDroppedAll.join(", "));
 
     m_originalKeys = currentKeys;
     return !anyFailed;
@@ -321,7 +383,10 @@ void TagEditorDialog::onAddNewTag()
 
     auto *keyItem = new QTableWidgetItem(QString());
     m_table->setItem(row, 0, keyItem);
-    m_table->setItem(row, 1, new QTableWidgetItem(QString()));   // real (blank) value, not <keep>
+
+    auto *valueItem = new QTableWidgetItem(QString());
+    valueItem->setData(Qt::UserRole, kNormalValue);
+    m_table->setItem(row, 1, valueItem);
 
     m_table->setCurrentCell(row, 0);
     m_table->editItem(keyItem);
@@ -338,16 +403,12 @@ void TagEditorDialog::onRemoveSelectedTags()
 }
 
 // ---------------------------------------------------------------------------
-// Any deliberate edit to a <keep> cell — even retyping "<keep>" verbatim —
-// makes it a real value from here on: the grey styling is driven by the
-// UserRole flag, not string content, so a literal "<keep>" value stays
-// distinguishable from the placeholder.
 void TagEditorDialog::onTagValueItemChanged(QTableWidgetItem *item)
 {
     if (m_populating) return;
     if (item->column() != 1) return;
-    if (!item->data(Qt::UserRole).toBool()) return;
+    if (item->data(Qt::UserRole).toInt() != kKeepPlaceholder) return;
 
-    item->setData(Qt::UserRole, false);
+    item->setData(Qt::UserRole, kNormalValue);
     item->setData(Qt::ForegroundRole, QVariant());
 }
