@@ -72,8 +72,8 @@ signals:
     // album grid. albumIds is already in on-screen order.
     void albumsDroppedAt(QList<int> albumIds, int atTrackIndex);
 
-    // Emitted for Tags → Edit… (single-track selection only).
-    void editTagsRequested(const QString &filePath);
+    // Emitted for Tags → Edit… — one or more files, in selection order.
+    void editTagsRequested(const QStringList &filePaths);
 
 
 public slots:

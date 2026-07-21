@@ -514,9 +514,10 @@ connect(m_playlistView, &PlaylistWidget::settingsRequested, this, [this]{
         m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
     });
 
-    connect(m_playlistView, &PlaylistWidget::editTagsRequested, this, [this](const QString &filePath){
-        auto *dlg = new TagEditorDialog(filePath, this);
+    connect(m_playlistView, &PlaylistWidget::editTagsRequested, this, [this](const QStringList &filePaths){
+        auto *dlg = new TagEditorDialog(filePaths, this);
         if (!dlg->isValid()) { dlg->deleteLater(); return; }
+
 
         connect(dlg, &TagEditorDialog::tagsSaved, this,
                 [this](const QString &path, const QHash<QString,QString> &tags){

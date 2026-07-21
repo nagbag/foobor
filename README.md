@@ -61,7 +61,7 @@ A foobar2000-like music player for Linux.
 	* [x] Remove songs
 	* [x] Selection is effectively as tracks play in playlist, selection should stay still
 	* [x] View tags
-	* [ ] Change tags
+	* [x] Change tags
 	- [ ] Custom grouping
 	* [x] Right-click -> copy (path, name, artist, album artist)
 	* [x] Need a now playing icon for the columms

@@ -493,16 +493,18 @@ void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event)
     if (!selectedIndices.isEmpty()) {
         QMenu *tagsMenu = menu.addMenu("Tags");
 
-        // Edit only makes sense for one track at a time — no multi-track
-        // tag editing yet, so the action is absent rather than disabled.
-        if (selectedIndices.size() == 1) {
-            QString path = m_entries[selectedIndices.first()].filePath;
-            QAction *editAct = tagsMenu->addAction("Edit…");
-            connect(editAct, &QAction::triggered, this, [this, path]{
-                emit editTagsRequested(path);
-            });
-            tagsMenu->addSeparator();
-        }
+        QStringList editPaths;
+        for (int idx : selectedIndices)
+            editPaths << m_entries[idx].filePath;
+
+        QString editLabel = selectedIndices.size() == 1
+                                ? "Edit…"
+                                : QString("Edit %1 tracks…").arg(selectedIndices.size());
+        QAction *editAct = tagsMenu->addAction(editLabel);
+        connect(editAct, &QAction::triggered, this, [this, editPaths]{
+            emit editTagsRequested(editPaths);
+        });
+        tagsMenu->addSeparator();
 
         buildCopyMenu(*tagsMenu, selectedIndices);
 
@@ -520,7 +522,6 @@ void PlaylistWidget::contextMenuEvent(QContextMenuEvent *event)
     connect(settingsAct, &QAction::triggered, this, &PlaylistWidget::settingsRequested);
     menu.exec(event->globalPos());
 }
-
 void PlaylistWidget::updateEntryTags(int index, QHash<QString,QString> tags)
 {
     if (index < 0 || index >= m_entries.size()) return;
