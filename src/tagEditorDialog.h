@@ -3,9 +3,10 @@
 #include <QDialog>
 #include <QString>
 #include <QHash>
-#include <QStringList>
+#include <QSet>
 
 class QTableWidget;
+class QPushButton;
 
 class TagEditorDialog : public QDialog
 {
@@ -27,15 +28,21 @@ signals:
 private slots:
     void onApply();
     void onOk();
+    void onAddNewTag();
+    void onRemoveSelectedTags();
 
 private:
     bool loadTags();
     bool saveTags();
 
     QString       m_filePath;
-    QTableWidget *m_table = nullptr;
+    QTableWidget *m_table        = nullptr;
+    QPushButton  *m_removeButton = nullptr;
     bool          m_valid = false;
 
-    // Raw (original-case) TagLib property keys, parallel to table rows.
-    QStringList   m_rowKeys;
+    // Keys present on the file when the dialog opened (or as of the last
+    // successful save) — diffed against the table's current keys at save
+    // time so rows deleted via "Remove" are actually erased from the file,
+    // not just left untouched because nothing iterates them anymore.
+    QSet<QString> m_originalKeys;
 };

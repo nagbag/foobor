@@ -20,3 +20,4 @@
 #include "UVLADIE3JM/moc_spectrumwidget.cpp"
 #include "UVLADIE3JM/moc_tagEditorDialog.cpp"
 #include "UVLADIE3JM/moc_tagLoader.cpp"
+#include "UVLADIE3JM/moc_tagValueEditDialog.cpp"

@@ -1,4 +1,5 @@
 #include "tagEditorDialog.h"
+#include "tagValueEditDialog.h"
 
 #include <taglib/fileref.h>
 #include <taglib/tpropertymap.h>
@@ -6,7 +7,9 @@
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QVBoxLayout>
+#include <QHBoxLayout>
 #include <QDialogButtonBox>
 #include <QPushButton>
 #include <QMessageBox>
@@ -33,12 +36,8 @@ static QStringList parseTokenList(const QString &raw)
 }
 
 // Maps a copy-menu core token to the raw TagLib property key it corresponds
-// to, for row ORDERING only — TagLib's PropertyMap keys are fixed strings
-// (see tpropertymap.h's documented "well-known tags"), not the same
-// spelling as the %token% names used elsewhere. "duration" has no tag
-// equivalent (computed from audio properties, not stored) and is
-// deliberately unmapped. "year" tries both spellings TagLib documents,
-// since which one a given file has depends on how it was tagged.
+// to, for row ORDERING only. "duration" has no tag equivalent and is
+// deliberately unmapped. "year" tries both spellings TagLib documents.
 static QString coreTokenToPropertyKey(const QString &token, const QStringList &availableKeys)
 {
     QString t = token.toLower();
@@ -75,7 +74,38 @@ TagEditorDialog::TagEditorDialog(const QString &filePath, QWidget *parent)
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_table->verticalHeader()->setVisible(false);
+    m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_table->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    // Double-click opens the big single-value editor below instead of the
+    // normal inline cell editor — F2 / typing still does a quick inline edit.
+    m_table->setEditTriggers(QAbstractItemView::EditKeyPressed | QAbstractItemView::AnyKeyPressed);
     layout->addWidget(m_table, 1);
+
+    connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int row, int column){
+        if (column != 1) return;
+        QString key     = m_table->item(row, 0)->text();
+        QString current = m_table->item(row, 1)->text();
+        TagValueEditDialog dlg(key, current, this);
+        if (dlg.exec() == QDialog::Accepted)
+            m_table->item(row, 1)->setText(dlg.value());
+    });
+
+    auto *bottomRow = new QHBoxLayout();
+
+    auto *addButton = new QPushButton("Add New", this);
+    connect(addButton, &QPushButton::clicked, this, &TagEditorDialog::onAddNewTag);
+    bottomRow->addWidget(addButton);
+
+    m_removeButton = new QPushButton("Remove", this);
+    m_removeButton->setEnabled(false);
+    connect(m_removeButton, &QPushButton::clicked, this, &TagEditorDialog::onRemoveSelectedTags);
+    bottomRow->addWidget(m_removeButton);
+
+    connect(m_table, &QTableWidget::itemSelectionChanged, this, [this]{
+        m_removeButton->setEnabled(!m_table->selectionModel()->selectedRows().isEmpty());
+    });
+
+    bottomRow->addStretch(1);
 
     auto *buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Apply | QDialogButtonBox::Cancel, this);
@@ -83,7 +113,9 @@ TagEditorDialog::TagEditorDialog(const QString &filePath, QWidget *parent)
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked,
             this, &TagEditorDialog::onApply);
-    layout->addWidget(buttons);
+    bottomRow->addWidget(buttons);
+
+    layout->addLayout(bottomRow);
 
     m_valid = loadTags();
 }
@@ -127,7 +159,10 @@ bool TagEditorDialog::loadTags()
     });
     ordered += remaining;
 
-    m_rowKeys = ordered;
+    m_originalKeys.clear();
+    for (const QString &key : allKeys)
+        m_originalKeys.insert(key);
+
     m_table->setRowCount(ordered.size());
 
     for (int row = 0; row < ordered.size(); ++row) {
@@ -147,9 +182,10 @@ bool TagEditorDialog::loadTags()
 }
 
 // ---------------------------------------------------------------------------
-// Rewritten each save from a fresh read, with only the edited rows' keys
-// replaced/erased — everything else round-trips untouched. Clearing a
-// Value cell removes that tag rather than writing an empty string.
+// Reads the CURRENT table (which may have grown/shrunk via Add New/Remove
+// since load), not a fixed snapshot from load time. Anything in
+// m_originalKeys but no longer in the table gets erased; everything
+// currently in the table gets replaced (or erased, if its value is blank).
 bool TagEditorDialog::saveTags()
 {
     TagLib::FileRef ref(m_filePath.toUtf8().constData());
@@ -161,15 +197,28 @@ bool TagEditorDialog::saveTags()
 
     TagLib::PropertyMap props = ref.file()->properties();
 
-    for (int row = 0; row < m_rowKeys.size(); ++row) {
-        TagLib::String key(m_rowKeys[row].toUtf8().constData(), TagLib::String::UTF8);
-        QString value = m_table->item(row, 1)->text();
+    QSet<QString> currentKeys;
+    QHash<QString, QString> result;
 
+    for (int row = 0; row < m_table->rowCount(); ++row) {
+        QString key = m_table->item(row, 0)->text().trimmed().toUpper();
+        if (key.isEmpty()) continue;   // an "Add New" row the user never named
+
+        QString value = m_table->item(row, 1)->text();
+        currentKeys.insert(key);
+        result.insert(key.toLower(), value);
+
+        TagLib::String tkey(key.toUtf8().constData(), TagLib::String::UTF8);
         if (value.isEmpty())
-            props.erase(key);
+            props.erase(tkey);
         else
-            props.replace(key, TagLib::StringList(
-                                   TagLib::String(value.toUtf8().constData(), TagLib::String::UTF8)));
+            props.replace(tkey, TagLib::StringList(
+                                    TagLib::String(value.toUtf8().constData(), TagLib::String::UTF8)));
+    }
+
+    for (const QString &key : m_originalKeys) {
+        if (currentKeys.contains(key)) continue;
+        props.erase(TagLib::String(key.toUtf8().constData(), TagLib::String::UTF8));
     }
 
     TagLib::PropertyMap unsupported = ref.file()->setProperties(props);
@@ -189,9 +238,7 @@ bool TagEditorDialog::saveTags()
                                  + badKeys.join(", "));
     }
 
-    QHash<QString, QString> result;
-    for (int row = 0; row < m_rowKeys.size(); ++row)
-        result.insert(m_rowKeys[row].toLower(), m_table->item(row, 1)->text());
+    m_originalKeys = currentKeys;
 
     emit tagsSaved(m_filePath, result);
     return true;
@@ -199,3 +246,27 @@ bool TagEditorDialog::saveTags()
 
 void TagEditorDialog::onApply() { saveTags(); }
 void TagEditorDialog::onOk()    { if (saveTags()) accept(); }
+
+// ---------------------------------------------------------------------------
+void TagEditorDialog::onAddNewTag()
+{
+    int row = m_table->rowCount();
+    m_table->insertRow(row);
+
+    auto *keyItem = new QTableWidgetItem(QString());   // editable, unlike loaded rows
+    m_table->setItem(row, 0, keyItem);
+    m_table->setItem(row, 1, new QTableWidgetItem(QString()));
+
+    m_table->setCurrentCell(row, 0);
+    m_table->editItem(keyItem);
+}
+
+void TagEditorDialog::onRemoveSelectedTags()
+{
+    QList<int> rows;
+    for (const QModelIndex &idx : m_table->selectionModel()->selectedRows())
+        rows << idx.row();
+    std::sort(rows.begin(), rows.end(), std::greater<int>());
+    for (int row : rows)
+        m_table->removeRow(row);
+}

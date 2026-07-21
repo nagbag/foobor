@@ -44,6 +44,7 @@ add_executable(musicplayer
     src/albumgridview.cpp src/albumgridview.h
     src/icons.qrc
     src/tagEditorDialog.cpp src/tagEditorDialog.h
+    src/tagValueEditDialog.cpp src/tagValueEditDialog.h
 )
 
 target_include_directories(musicplayer PRIVATE
