@@ -3,6 +3,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QSettings>
+#include <QVector>
 
 #include "titleformat.h"
 class QMenu;
@@ -113,6 +114,12 @@ private:
 
     QList<PlaylistEntry>         m_entries;
     QHash<QTreeWidgetItem*, int> m_itemToEntry;
+
+    // Reverse of m_itemToEntry: entry index -> item, O(1). Only rebuild()
+    // writes it (same size/indices as m_entries); refreshRow(),
+    // setCurrentRow(), applyCurrentEntrySelection() just read it.
+    QVector<QTreeWidgetItem*>    m_entryToItem;
+
     QList<ColumnDef>             m_columns;
     QString                      m_groupingFormat;
     bool                         m_rebuildPending = false;

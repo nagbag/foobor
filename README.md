@@ -75,6 +75,7 @@ A foobar2000-like music player for Linux.
 	- [ ] Browser scrolls to fast
 	- [ ] Outlines should be not just white since sometimes that is hard to see
 	- [ ] Add right-click menu that allows playing and queuing
+- [ ] Progress curently reads: current-time/total-track-time (total-playlist-time) but should be current-time/total-track-time (current-time-in-playlist/total-playlist-time)
 - [ ] Progress bar make smoother with short tracks.
 - [ ] Spectrum and colours should not just pause when toggled off, they should disappear
 

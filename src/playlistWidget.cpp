@@ -209,15 +209,9 @@ void PlaylistWidget::setCurrentRow(int gstIndex)
 {
     int previousEntryIndex = m_currentEntryIndex;
 
-    QTreeWidgetItem *targetItem = nullptr;
-    m_currentEntryIndex = -1;
-    for (auto it = m_itemToEntry.begin(); it != m_itemToEntry.end(); ++it) {
-        if (it.value() == gstIndex) {
-            targetItem = it.key();
-            m_currentEntryIndex = gstIndex;
-            break;
-        }
-    }
+    QTreeWidgetItem *targetItem = (gstIndex >= 0 && gstIndex < m_entryToItem.size())
+                                      ? m_entryToItem[gstIndex] : nullptr;
+    m_currentEntryIndex = targetItem ? gstIndex : -1;
 
     // Refresh just the two rows whose Playing glyph actually changed,
     // rather than a full rebuild() on every track change.
@@ -246,12 +240,9 @@ void PlaylistWidget::setCurrentRow(int gstIndex)
 // rather than adds when it does.
 void PlaylistWidget::applyCurrentEntrySelection()
 {
-    if (m_currentEntryIndex < 0) return;
+    if (m_currentEntryIndex < 0 || m_currentEntryIndex >= m_entryToItem.size()) return;
 
-    QTreeWidgetItem *item = nullptr;
-    for (auto it = m_itemToEntry.begin(); it != m_itemToEntry.end(); ++it) {
-        if (it.value() == m_currentEntryIndex) { item = it.key(); break; }
-    }
+    QTreeWidgetItem *item = m_entryToItem[m_currentEntryIndex];
     if (!item) return;
 
     QModelIndex idx = indexFromItem(item);
@@ -298,6 +289,7 @@ void PlaylistWidget::rebuild()
     setUpdatesEnabled(false);
     clear();
     m_itemToEntry.clear();
+    m_entryToItem.fill(nullptr, m_entries.size());
     // fprintf(stderr, "clear took %lld ms\n", timer.elapsed()); timer.restart();
 
     setColumnCount(m_columns.size());
@@ -344,6 +336,7 @@ void PlaylistWidget::rebuild()
             row->setTextAlignment(col, m_columns[col].alignment | Qt::AlignVCenter);
         }
         m_itemToEntry[row] = i;
+        m_entryToItem[i]   = row;
     }
 
     // fprintf(stderr, "building items took %lld ms\n", timer.elapsed()); timer.restart();
@@ -587,15 +580,13 @@ void PlaylistWidget::applyTagEdit(const QString &filePath, const QHash<QString, 
 
 void PlaylistWidget::refreshRow(int entryIndex)
 {
-    for (auto it = m_itemToEntry.begin(); it != m_itemToEntry.end(); ++it) {
-        if (it.value() == entryIndex) {
-            const PlaylistEntry &e = m_entries[entryIndex];
-            QTreeWidgetItem *row = it.key();
-            for (int col = 0; col < m_columns.size(); ++col)
-                row->setText(col, resolveFormat(m_columns[col].pattern, e, entryIndex));
-            return;
-        }
-    }
+    if (entryIndex < 0 || entryIndex >= m_entryToItem.size()) return;
+    QTreeWidgetItem *row = m_entryToItem[entryIndex];
+    if (!row) return;
+
+    const PlaylistEntry &e = m_entries[entryIndex];
+    for (int col = 0; col < m_columns.size(); ++col)
+        row->setText(col, resolveFormat(m_columns[col].pattern, e, entryIndex));
 }
 
 void PlaylistWidget::saveHeaderState()
