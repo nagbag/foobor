@@ -18,12 +18,13 @@ signals:
 
 private:
     void applyBaseStyle();
-    QString renderBandPage(int artistId, Database *db, int year = 0);
+    QString renderBandPage(int artistId, Database *db, int year = 0, const QString &albumTitle = QString());
     QString renderPersonPage(const QString &personName, Database *db);
     int     m_currentArtistId = -1;
     Database *m_currentDb     = nullptr;
+    QString m_currentAlbumTitle;
 
 public slots:
-    void filterToYear(int year);   // 0 = show all
+    void filterToYear(int year, const QString &albumTitle = QString());   // 0 = show all
 
 };

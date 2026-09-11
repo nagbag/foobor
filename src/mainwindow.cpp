@@ -394,7 +394,8 @@ void MainWindow::setupUi()
     connect(m_albumGridView->selectionModel(), &QItemSelectionModel::currentChanged,
             this, [this](const QModelIndex &current, const QModelIndex &) {
                 if (!current.isValid() || !m_artistInfoWidget->isVisible()) return;
-                m_artistInfoWidget->filterToYear(m_albumModel->activeAlbumAt(current).year);
+                Album active = m_albumModel->activeAlbumAt(current);
+                m_artistInfoWidget->filterToYear(active.year, active.title);
             });
     connect(m_albumGridView, &AlbumGridView::albumEnterActivated,
             this, &MainWindow::performAlbumEnterAction);

@@ -55,6 +55,7 @@ void ArtistInfoWidget::showBandPage(int artistId, Database *db)
 {
     m_currentArtistId = artistId;
     m_currentDb       = db;
+    m_currentAlbumTitle.clear();
     setHtml(renderBandPage(artistId, db, 0));
 }
 
@@ -157,13 +158,14 @@ static int personPriority(const QList<Database::BandMember> &rows)
     return best;
 }
 // ---------------------------------------------------------------------------
-QString ArtistInfoWidget::renderBandPage(int artistId, Database *db, int year)
+QString ArtistInfoWidget::renderBandPage(int artistId, Database *db, int year, const QString &albumTitle)
 {
     Artist band = db->artistById(artistId);
     if (band.id < 0) return {};
 
     QString html;
-    html += QString("<h2>%1</h2>").arg(band.name.toHtmlEscaped());
+    QString header = albumTitle.isEmpty() ? band.name : band.name + " - " + albumTitle;
+    html += QString("<h2>%1</h2>").arg(header.toHtmlEscaped());
 
     // Returns true if this person was active during the given year.
     // year==0 means no filter (show everyone).
@@ -387,8 +389,9 @@ QString ArtistInfoWidget::renderPersonPage(const QString &personName, Database *
 
     return "<html><body>" + html + "</body></html>";
 }
-void ArtistInfoWidget::filterToYear(int year)
+void ArtistInfoWidget::filterToYear(int year, const QString &albumTitle)
 {
+    m_currentAlbumTitle = albumTitle;
     if (m_currentArtistId > 0 && m_currentDb)
-        setHtml(renderBandPage(m_currentArtistId, m_currentDb, year));
+        setHtml(renderBandPage(m_currentArtistId, m_currentDb, year, m_currentAlbumTitle));
 }
