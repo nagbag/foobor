@@ -88,4 +88,17 @@ private:
 
     // Cache of the last row data so rebuild() can be called without a DB round-trip.
     QList<QStringList> m_rowCache;
+
+    // ── Selection persistence ─────────────────────────────────────────────
+    // Continuously updated on every selectionChanged so saveState() always
+    // captures whatever's currently selected.
+    int          m_lastSelectedSummaryId = -1;
+    QStringList  m_lastSelectedValues;
+
+    // One-shot restore applied by the next rebuild() after restoreState()
+    // loads a saved selection — cleared regardless of whether a match is
+    // found, so it never fights a later user selection.
+    int          m_pendingRestoreSummaryId = -1;
+    QStringList  m_pendingRestoreValues;
+    bool         m_needsSelectionRestore = false;
 };

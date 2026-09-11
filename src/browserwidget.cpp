@@ -258,6 +258,31 @@ void BrowserWidget::rebuild(const QList<QStringList> &rows)
     }
 
     setUpdatesEnabled(true);
+
+    // Restore last session's selection, if any — one-shot, so it fires once
+    // here (right after startup's real populate()) and never again.
+    if (m_needsSelectionRestore) {
+        m_needsSelectionRestore = false;
+
+        QTreeWidgetItem *target = nullptr;
+        if (m_pendingRestoreSummaryId >= 0) {
+            for (int i = 0; i < topLevelItemCount() && !target; ++i) {
+                QTreeWidgetItem *item = topLevelItem(i);
+                if (item->data(0, kRoleSummaryId).toInt() == m_pendingRestoreSummaryId)
+                    target = item;
+            }
+        } else if (!m_pendingRestoreValues.isEmpty()) {
+            for (int i = 0; i < topLevelItemCount() && !target; ++i) {
+                QTreeWidgetItem *item = topLevelItem(i);
+                if (item->data(0, kRoleSummaryId).toInt() < 0 &&
+                    item->data(0, kRoleFieldValues).toStringList() == m_pendingRestoreValues)
+                    target = item;
+            }
+        }
+
+        if (target)
+            setCurrentItem(target);   // fires currentItemChanged -> selectionChanged, same as a real click
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -291,11 +316,16 @@ void BrowserWidget::onCurrentItemChanged(QTreeWidgetItem *current, QTreeWidgetIt
     int summaryId = current->data(0, kRoleSummaryId).toInt();
     if (summaryId >= 0) {
         // Summary row.
+        m_lastSelectedSummaryId = summaryId;
+        m_lastSelectedValues.clear();
         emit selectionChanged({}, summaryId);
         return;
     }
 
     QStringList vals = current->data(0, kRoleFieldValues).toStringList();
+    m_lastSelectedSummaryId = -1;
+    m_lastSelectedValues = vals;
+
     QMap<Field, QString> fieldValues;
     for (int i = 0; i < qMin(vals.size(), m_activeFields.size()); ++i)
         fieldValues[m_activeFields[i]] = vals[i];
@@ -317,6 +347,9 @@ void BrowserWidget::saveState()
     s.setValue("browser/summaryAll",     m_summaryAll);
     s.setValue("browser/summaryRecent",  m_summaryRecent);
     s.setValue("browser/summaryRelease", m_summaryRelease);
+
+    s.setValue("browser/lastSelectionSummaryId", m_lastSelectedSummaryId);
+    s.setValue("browser/lastSelectionValues",    m_lastSelectedValues);
 }
 
 void BrowserWidget::restoreState()
@@ -336,6 +369,12 @@ void BrowserWidget::restoreState()
     m_summaryAll     = s.value("browser/summaryAll",     true).toBool();
     m_summaryRecent  = s.value("browser/summaryRecent",  true).toBool();
     m_summaryRelease = s.value("browser/summaryRelease", true).toBool();
+
+    // One-shot: applied by the next rebuild() once real rows exist (during
+    // MainWindow's startup populate()), then cleared regardless of outcome.
+    m_pendingRestoreSummaryId = s.value("browser/lastSelectionSummaryId", -1).toInt();
+    m_pendingRestoreValues    = s.value("browser/lastSelectionValues").toStringList();
+    m_needsSelectionRestore   = (m_pendingRestoreSummaryId >= 0 || !m_pendingRestoreValues.isEmpty());
 }
 
 void BrowserWidget::saveHeaderState()
