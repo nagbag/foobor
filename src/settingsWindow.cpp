@@ -389,6 +389,15 @@ void SettingsWindow::buildPlaylistPage()
     selectionVbox->addWidget(m_selectionFollowsPlaybackCheck);
     vbox->addWidget(selectionGroup);
 
+    connect(addCol, &QPushButton::clicked, this, [this]{
+        int row = m_columnTable->rowCount();
+        m_columnTable->insertRow(row);
+        m_columnTable->setItem(row, 0, new QTableWidgetItem("New Column"));
+        m_columnTable->setItem(row, 1, new QTableWidgetItem("%title%"));
+        auto *combo = new QComboBox;
+        combo->addItems({"Left", "Center", "Right"});
+        m_columnTable->setCellWidget(row, 2, combo);
+    });
     connect(removeCol, &QPushButton::clicked, this, [this]{
         if (!m_columnTable->selectedItems().isEmpty())
             m_columnTable->removeRow(m_columnTable->currentRow());
