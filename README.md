@@ -77,8 +77,9 @@ A foobar2000-like music player for Linux.
 	- [ ] Add right-click menu that allows playing and queuing
 * [x] Progress curently reads: current-time/total-track-time (total-playlist-time) but should be current-time/total-track-time (current-time-in-playlist/total-playlist-time)
 - [ ] Progress bar make smoother with short tracks.
-- [ ] Spectrum and colours should not just pause when toggled off, they should disappear
-- [ ] Refresh album art from new tag? Full re-scan doesn't seem to do it
+- [ ] Spectrum and colours should not just pause when toggled off, they should disappear.
+- [ ] Refresh album art from new tag? Full re-scan doesn't seem to do it.
+- [ ] Start of application should bring up the previously closed music. Also, the "no music queued" state looks different in its UI to normal playing state. Fix.
 
 
 ### Short-Term

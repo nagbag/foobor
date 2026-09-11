@@ -11,6 +11,7 @@
 #include <ctime>
 #include <cerrno>
 #include <QRegularExpression>
+#include <QSettings>
 
 // See database.h — sentinel for "Original" in the default-variant priority list.
 const QString Database::kOriginalToken = QStringLiteral("\x01__ORIGINAL__\x01");
@@ -562,10 +563,32 @@ static QString browserFieldExpr(const QString &key)
     return {};
 }
 
+// Wraps an artist-name SQL expression in a CASE that strips a leading
+// "The " / "A " for sorting purposes only — the SELECTed value (display
+// text) is built separately from browserFieldExpr() and never touches this.
+// SQLite's LIKE is case-insensitive for ASCII by default, so this catches
+// "the ", "THE ", etc. too.
+static QString buildArtistSortExpr(const QString &rawExpr, bool stripThe, bool stripA)
+{
+    if (!stripThe && !stripA) return rawExpr;
+
+    QString caseExpr = "CASE ";
+    if (stripThe)
+        caseExpr += "WHEN " + rawExpr + " LIKE 'The %' THEN substr(" + rawExpr + ", 5) ";
+    if (stripA)
+        caseExpr += "WHEN " + rawExpr + " LIKE 'A %' THEN substr(" + rawExpr + ", 3) ";
+    caseExpr += "ELSE " + rawExpr + " END";
+    return caseExpr;
+}
+
 // ---------------------------------------------------------------------------
 QList<QStringList> Database::getDistinctCombinations(const QStringList &fieldKeys)
 {
     if (fieldKeys.isEmpty()) return {};
+
+    QSettings settings("MusicPlayer", "musicplayer");
+    bool stripThe = settings.value("library/artistListStripThe", false).toBool();
+    bool stripA   = settings.value("library/artistListStripA", false).toBool();
 
     // Build SELECT clause: one expression per field.
     QStringList selectParts;
@@ -575,10 +598,17 @@ QList<QStringList> Database::getDistinctCombinations(const QStringList &fieldKey
         selectParts << QString("%1 AS col%2").arg(expr).arg(i);
     }
 
-    // ORDER BY all columns.
+    // ORDER BY all columns. Album Artist / Artist sort against the
+    // normalized expression above (per Settings → Artist list) instead of
+    // the raw column, so "The Beatles" can sort under "B" while still
+    // displaying as "The Beatles".
     QStringList orderParts;
-    for (int i = 0; i < fieldKeys.size(); ++i)
-        orderParts << QString("col%1").arg(i);
+    for (int i = 0; i < fieldKeys.size(); ++i) {
+        bool isArtistField = (fieldKeys[i] == "album_artist" || fieldKeys[i] == "artist");
+        orderParts << (isArtistField
+                           ? buildArtistSortExpr(browserFieldExpr(fieldKeys[i]), stripThe, stripA)
+                           : QString("col%1").arg(i));
+    }
 
     // WHERE: all expressions must be non-null and non-empty.
     QStringList whereParts;

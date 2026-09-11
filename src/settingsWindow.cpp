@@ -84,6 +84,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
 
     auto *uiItem = addHeader(nullptr, "User Interface");
     addChildPage(uiItem, "Album browser", PageAlbumBrowser);
+    addChildPage(uiItem, "Artist list",   PageArtistList);
     addChildPage(uiItem, "Playlist",      PagePlaylist);
     auto *visualisationsItem = addHeader(uiItem, "Visualisations");
     addChildPage(visualisationsItem, "Colours",  PageColours);
@@ -114,6 +115,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     buildGeneralPage();       // index 5
     buildPlaybackPage();      // index 6
     buildAlbumBrowserPage();  // index 7
+    buildArtistListPage();    // index 8
 
     connect(m_categoryList, &QTreeWidget::currentItemChanged, this,
             [this](QTreeWidgetItem *current, QTreeWidgetItem *) {
@@ -190,6 +192,11 @@ void SettingsWindow::saveAllSettings()
         variantPriority << m_variantDefaultPriorityList->item(i)->data(Qt::UserRole).toString();
     s.setValue("library/variantDefaultPriority", variantPriority);
     emit variantGroupingSettingsChanged();
+
+    // Artist list — sort normalization
+    s.setValue("library/artistListStripThe", m_artistStripTheCheck->isChecked());
+    s.setValue("library/artistListStripA",   m_artistStripACheck->isChecked());
+    emit artistListSettingsChanged();
 
     // Library — volume range
     s.setValue("volume/min", m_volMin->value());
@@ -1091,6 +1098,46 @@ void SettingsWindow::reconcileVariantPriorityList()
         item->setData(Qt::UserRole, token);
         m_variantDefaultPriorityList->addItem(item);
     }
+}
+
+
+void SettingsWindow::buildArtistListPage()
+{
+    auto *page = new QWidget;
+    auto *vbox = new QVBoxLayout(page);
+    vbox->setContentsMargins(12, 12, 12, 12);
+    vbox->setSpacing(12);
+
+    auto *sortGroup = new QGroupBox("Sorting");
+    auto *sortVbox  = new QVBoxLayout(sortGroup);
+
+    m_artistStripTheCheck = new QCheckBox("Ignore leading \"The\" when sorting");
+    sortVbox->addWidget(m_artistStripTheCheck);
+
+    m_artistStripACheck = new QCheckBox("Ignore leading \"A\" when sorting");
+    sortVbox->addWidget(m_artistStripACheck);
+
+    auto *hint = new QLabel(
+        "Affects sort order only — artist names are still shown in full, "
+        "e.g. \"The Beatles\" sorts under \"B\" instead of \"T\". Applies to "
+        "the Album Artist and Artist columns in the Browser panel.");
+    hint->setWordWrap(true);
+    hint->setStyleSheet("color: #888; font-size: 11px;");
+    sortVbox->addWidget(hint);
+
+    QSettings qs("MusicPlayer", "musicplayer");
+    m_artistStripTheCheck->setChecked(qs.value("library/artistListStripThe", false).toBool());
+    m_artistStripACheck->setChecked(qs.value("library/artistListStripA", false).toBool());
+
+    vbox->addWidget(sortGroup);
+    vbox->addStretch();
+
+    auto *scrollArea = new QScrollArea;
+    scrollArea->setWidget(page);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_stack->addWidget(scrollArea);
 }
 
 void SettingsWindow::chooseLibraryFolderAndFullRescan()

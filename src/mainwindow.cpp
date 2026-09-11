@@ -585,6 +585,9 @@ connect(m_playlistView, &PlaylistWidget::settingsRequested, this, [this]{
     connect(m_settingsWindow, &SettingsWindow::playlistSettingsChanged,
             m_playlistView, &PlaylistWidget::applySettings);
 
+    connect(m_settingsWindow, &SettingsWindow::artistListSettingsChanged,
+            this, &MainWindow::refreshBrowserData);
+
     connect(m_settingsWindow, &SettingsWindow::colourSettingsChanged,
             this, [this]{
                 if (!m_currentArtPixmap.isNull())

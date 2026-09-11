@@ -27,7 +27,7 @@ class SettingsWindow : public QDialog
 public:
     enum Page {
         PagePlaylist = 0, PageColours = 1, PageSpectrum = 2, PageLibrary = 3, PageShortcuts = 4,
-        PageGeneral = 5, PagePlayback = 6, PageAlbumBrowser = 7
+        PageGeneral = 5, PagePlayback = 6, PageAlbumBrowser = 7, PageArtistList = 8
     };
     explicit SettingsWindow(QWidget *parent = nullptr);
 
@@ -64,6 +64,8 @@ signals:
 
     void variantGroupingSettingsChanged();
 
+    void artistListSettingsChanged();
+
 private:
 
     void saveAllSettings();   // called by the global Apply/OK bar; saves every page's pending changes
@@ -86,6 +88,7 @@ private:
     void buildGeneralPage();
     void buildPlaybackPage();
     void buildAlbumBrowserPage();
+    void buildArtistListPage();
     void reconcileVariantPriorityList();   // keeps the priority list in sync with the suffix textbox
 
     void buildShortcutsPage();
@@ -174,6 +177,9 @@ private:
 
     QCheckBox *m_singleClickLoadsPlaylistCheck = nullptr;
     QComboBox *m_multiAlbumOrderCombo          = nullptr;
+
+    QCheckBox *m_artistStripTheCheck = nullptr;
+    QCheckBox *m_artistStripACheck   = nullptr;
 
     QComboBox *m_rgModeCombo         = nullptr;
     QSlider   *m_rgPreampWithRG      = nullptr;
