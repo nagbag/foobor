@@ -182,7 +182,7 @@ private:
     void updatePlaybackStateLabel(bool playing);
     void updateNowPlayingFormatLabel(const QString &filePath);
     void updateSelectionPlaytimeLabel();
-    void updatePlaylistTotalDuration();
+    void updatePlaylistTiming();
 
     QLabel *m_statusStateLabel      = nullptr;
     QLabel *m_statusSelectionLabel  = nullptr;
@@ -191,4 +191,5 @@ private:
     QLabel *m_statusReplayGainLabel = nullptr;
     QLabel *m_statusScanLabel = nullptr;
     qint64  m_playlistTotalDurationMs = 0;
+    qint64  m_playlistElapsedBeforeCurrentMs = 0;   // sum of durations of all tracks before the current one
 };

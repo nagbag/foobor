@@ -545,7 +545,7 @@ connect(m_playlistView, &PlaylistWidget::settingsRequested, this, [this]{
 
     connect(m_playlistView, &PlaylistWidget::entriesChanged, this, [this]{
         m_gst->setPlaylist(m_playlistView->filePaths());
-        updatePlaylistTotalDuration();
+        updatePlaylistTiming();
         updateSelectionPlaytimeLabel();
     });
 
@@ -937,6 +937,7 @@ void MainWindow::onTrackDoubleClicked(const QString &filePath, int gstIndex)
 void MainWindow::onTrackChanged(int index)
 {
     m_currentPlaylistRow = index;
+    updatePlaylistTiming();   // recompute elapsed-before-current now that the row has moved
     m_playlistView->setCurrentRow(index);
     m_seekBar->setRange(0, 0);
     m_seekBar->setValue(0);
@@ -998,8 +999,10 @@ void MainWindow::onPositionChanged(qint64 position)
             m_seekBar->setValue(static_cast<int>(position));
         m_timeLabel->setText(formatMs(position) + " / " + formatMs(dur));
         if (m_statusTimeLabel) {
+            qint64 elapsedInPlaylist = m_playlistElapsedBeforeCurrentMs + position;
             m_statusTimeLabel->setText(formatMs(position) + " / " + formatMs(dur) +
-                                       " (" + formatMs(m_playlistTotalDurationMs) + ")");
+                                       " (" + formatMs(elapsedInPlaylist) + " / " +
+                                       formatMs(m_playlistTotalDurationMs) + ")");
         }
     }
 }
@@ -1376,12 +1379,19 @@ void MainWindow::updateSelectionPlaytimeLabel()
         QString("%1 %2 | %3").arg(count).arg(count == 1 ? "track" : "tracks").arg(formatMs(ms)));
 }
 
-void MainWindow::updatePlaylistTotalDuration()
+void MainWindow::updatePlaylistTiming()
 {
+    QList<PlaylistEntry> entries = m_playlistView->entries();
+
     qint64 total = 0;
-    for (const PlaylistEntry &e : m_playlistView->entries())
+    for (const PlaylistEntry &e : entries)
         total += e.durationMs;
     m_playlistTotalDurationMs = total;
+
+    qint64 elapsedBeforeCurrent = 0;
+    for (int i = 0; i < entries.size() && i < m_currentPlaylistRow; ++i)
+        elapsedBeforeCurrent += entries[i].durationMs;
+    m_playlistElapsedBeforeCurrentMs = elapsedBeforeCurrent;
 }
 
 void MainWindow::pollExternalVolume()
