@@ -15,6 +15,7 @@
 #include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QPlainTextEdit>
+#include <QListWidget>
 #include "globalshortcutmanager.h"
 
 class SpectrumWidget;
@@ -85,6 +86,7 @@ private:
     void buildGeneralPage();
     void buildPlaybackPage();
     void buildAlbumBrowserPage();
+    void reconcileVariantPriorityList();   // keeps the priority list in sync with the suffix textbox
 
     void buildShortcutsPage();
     void addShortcutRow(const QString &actionId, const QString &key, bool global);
@@ -153,7 +155,9 @@ private:
 
     QCheckBox      *m_groupVariantsCheck  = nullptr;
     QComboBox      *m_variantPrimaryCombo = nullptr;
-    QComboBox      *m_variantDefaultCombo = nullptr;
+    QListWidget    *m_variantDefaultPriorityList = nullptr;
+    QPushButton    *m_variantPriorityUpBtn   = nullptr;
+    QPushButton    *m_variantPriorityDownBtn = nullptr;
 
     QDoubleSpinBox *m_volMin = nullptr;
     QDoubleSpinBox *m_volMax = nullptr;

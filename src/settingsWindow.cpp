@@ -1,4 +1,5 @@
 #include "settingsWindow.h"
+#include "database.h"
 #include "spectrumwidget.h"
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -184,7 +185,10 @@ void SettingsWindow::saveAllSettings()
     s.setValue("library/variantSuffixes", m_suffixEdit->toPlainText());
     s.setValue("library/groupVariants", m_groupVariantsCheck->isChecked());
     s.setValue("library/variantPrimary", m_variantPrimaryCombo->currentData().toString());
-    s.setValue("library/variantDefault", m_variantDefaultCombo->currentData().toString());
+    QStringList variantPriority;
+    for (int i = 0; i < m_variantDefaultPriorityList->count(); ++i)
+        variantPriority << m_variantDefaultPriorityList->item(i)->data(Qt::UserRole).toString();
+    s.setValue("library/variantDefaultPriority", variantPriority);
     emit variantGroupingSettingsChanged();
 
     // Library — volume range
@@ -909,21 +913,6 @@ void SettingsWindow::buildAlbumBrowserPage()
     primaryHint->setStyleSheet("color: #888; font-size: 11px;");
     suffixVbox->addWidget(primaryHint);
 
-    auto *defaultRow = new QHBoxLayout;
-    defaultRow->addWidget(new QLabel("Default variant (shown and played):"));
-    m_variantDefaultCombo = new QComboBox;
-    m_variantDefaultCombo->addItem("First (original) release",   "first");
-    m_variantDefaultCombo->addItem("Last (most recent) release",  "last");
-    defaultRow->addWidget(m_variantDefaultCombo, 1);
-    suffixVbox->addLayout(defaultRow);
-
-    auto *defaultHint = new QLabel(
-        "Which variant's art, title, year, and tracks actually show and play — "
-        "independent of where it's positioned above. Right-click an album any time to switch.");
-    defaultHint->setWordWrap(true);
-    defaultHint->setStyleSheet("color: #888; font-size: 11px;");
-    suffixVbox->addWidget(defaultHint);
-
     auto *suffixHint = new QLabel(
         "One suffix per line. Albums whose titles differ only by these suffixes "
         "(in brackets) will be grouped together, e.g. \"Deluxe\", \"Instrumental\".");
@@ -940,18 +929,74 @@ void SettingsWindow::buildAlbumBrowserPage()
                                         "Anniversary Edition\nExpanded Edition\nSpecial Edition").toString());
     suffixVbox->addWidget(m_suffixEdit);
 
+    auto *defaultLabel = new QLabel("Default variant (shown and played) — drag to rank, top wins:");
+    suffixVbox->addWidget(defaultLabel);
+
+    auto *defaultRow = new QHBoxLayout;
+    m_variantDefaultPriorityList = new QListWidget;
+    m_variantDefaultPriorityList->setDragDropMode(QAbstractItemView::InternalMove);
+    m_variantDefaultPriorityList->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_variantDefaultPriorityList->setFixedHeight(140);
+    defaultRow->addWidget(m_variantDefaultPriorityList, 1);
+
+    auto *priorityBtnCol = new QVBoxLayout;
+    m_variantPriorityUpBtn   = new QPushButton("▲");
+    m_variantPriorityDownBtn = new QPushButton("▼");
+    m_variantPriorityUpBtn->setFixedWidth(28);
+    m_variantPriorityDownBtn->setFixedWidth(28);
+    priorityBtnCol->addWidget(m_variantPriorityUpBtn);
+    priorityBtnCol->addWidget(m_variantPriorityDownBtn);
+    priorityBtnCol->addStretch();
+    defaultRow->addLayout(priorityBtnCol);
+    suffixVbox->addLayout(defaultRow);
+
+    connect(m_variantPriorityUpBtn, &QPushButton::clicked, this, [this]{
+        int row = m_variantDefaultPriorityList->currentRow();
+        if (row <= 0) return;
+        QListWidgetItem *item = m_variantDefaultPriorityList->takeItem(row);
+        m_variantDefaultPriorityList->insertItem(row - 1, item);
+        m_variantDefaultPriorityList->setCurrentRow(row - 1);
+    });
+    connect(m_variantPriorityDownBtn, &QPushButton::clicked, this, [this]{
+        int row = m_variantDefaultPriorityList->currentRow();
+        if (row < 0 || row >= m_variantDefaultPriorityList->count() - 1) return;
+        QListWidgetItem *item = m_variantDefaultPriorityList->takeItem(row);
+        m_variantDefaultPriorityList->insertItem(row + 1, item);
+        m_variantDefaultPriorityList->setCurrentRow(row + 1);
+    });
+
+    auto *defaultHint = new QLabel(
+        "\"Original\" is the un-suffixed release. For each album, the highest-ranked "
+        "entry that actually exists is shown and played — lower entries only matter "
+        "when higher ones aren't present. Right-click an album any time to override.");
+    defaultHint->setWordWrap(true);
+    defaultHint->setStyleSheet("color: #888; font-size: 11px;");
+    suffixVbox->addWidget(defaultHint);
+
+    // Seed from the saved order, then reconcile against the suffix box
+    // above: drops entries for suffixes no longer present, appends any new
+    // ones, and inserts "Original" if this is the very first run. Runs
+    // again live below whenever the suffix text changes.
+    QStringList savedPriority = qs.value("library/variantDefaultPriority").toStringList();
+    for (const QString &token : savedPriority) {
+        QString label = (token == Database::kOriginalToken) ? "Original" : token;
+        auto *item = new QListWidgetItem(label);
+        item->setData(Qt::UserRole, token);
+        m_variantDefaultPriorityList->addItem(item);
+    }
+    reconcileVariantPriorityList();
+    connect(m_suffixEdit, &QPlainTextEdit::textChanged, this, &SettingsWindow::reconcileVariantPriorityList);
+
     m_groupVariantsCheck->setChecked(qs.value("library/groupVariants", true).toBool());
     int primaryIdx = m_variantPrimaryCombo->findData(qs.value("library/variantPrimary", "last").toString());
     m_variantPrimaryCombo->setCurrentIndex(primaryIdx >= 0 ? primaryIdx : 0);
 
-    int defaultIdx = m_variantDefaultCombo->findData(
-        qs.value("library/variantDefault", "last").toString());
-    m_variantDefaultCombo->setCurrentIndex(defaultIdx >= 0 ? defaultIdx : 0);
-
     auto updateVariantSubControls = [this](bool enabled){
         m_variantPrimaryCombo->setEnabled(enabled);
         m_suffixEdit->setEnabled(enabled);
-        m_variantDefaultCombo->setEnabled(enabled);
+        m_variantDefaultPriorityList->setEnabled(enabled);
+        m_variantPriorityUpBtn->setEnabled(enabled);
+        m_variantPriorityDownBtn->setEnabled(enabled);
     };
     updateVariantSubControls(m_groupVariantsCheck->isChecked());
     connect(m_groupVariantsCheck, &QCheckBox::toggled, this, updateVariantSubControls);
@@ -1008,6 +1053,44 @@ void SettingsWindow::buildAlbumBrowserPage()
     scrollArea->setFrameShape(QFrame::NoFrame);
     scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_stack->addWidget(scrollArea);
+}
+
+
+// Keeps m_variantDefaultPriorityList in sync with the current suffix
+// textbox: entries for suffixes the user has removed are dropped (existing
+// relative order of everything else preserved), entries for newly-added
+// suffixes are appended at the bottom, and "Original" is force-inserted at
+// the top only if the list is completely empty (first-ever run — nothing
+// else should ever remove it since it's not a suffix the user can delete).
+void SettingsWindow::reconcileVariantPriorityList()
+{
+    QStringList currentSuffixes;
+    for (const QString &line : m_suffixEdit->toPlainText().split('\n', Qt::SkipEmptyParts))
+        if (!line.trimmed().isEmpty())
+            currentSuffixes << line.trimmed();
+
+    QStringList existingOrder;
+    for (int i = 0; i < m_variantDefaultPriorityList->count(); ++i)
+        existingOrder << m_variantDefaultPriorityList->item(i)->data(Qt::UserRole).toString();
+
+    QStringList newOrder;
+    for (const QString &token : existingOrder) {
+        if (token == Database::kOriginalToken || currentSuffixes.contains(token, Qt::CaseInsensitive))
+            newOrder << token;
+    }
+    if (!newOrder.contains(Database::kOriginalToken))
+        newOrder.prepend(Database::kOriginalToken);
+    for (const QString &suffix : currentSuffixes)
+        if (!newOrder.contains(suffix, Qt::CaseInsensitive))
+            newOrder << suffix;
+
+    m_variantDefaultPriorityList->clear();
+    for (const QString &token : newOrder) {
+        QString label = (token == Database::kOriginalToken) ? "Original" : token;
+        auto *item = new QListWidgetItem(label);
+        item->setData(Qt::UserRole, token);
+        m_variantDefaultPriorityList->addItem(item);
+    }
 }
 
 void SettingsWindow::chooseLibraryFolderAndFullRescan()

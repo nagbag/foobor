@@ -12,6 +12,9 @@
 #include <cerrno>
 #include <QRegularExpression>
 
+// See database.h — sentinel for "Original" in the default-variant priority list.
+const QString Database::kOriginalToken = QStringLiteral("\x01__ORIGINAL__\x01");
+
 Database::Database() {}
 Database::~Database() { close(); }
 
@@ -849,10 +852,13 @@ QList<Database::FeaturedCredit> Database::featuredCreditsForPerson(const QString
 // Album variant grouping
 // ---------------------------------------------------------------------------
 
-// Strip known variant suffixes and surrounding brackets/whitespace.
-// "Erra (Deluxe Edition)" → "Erra"
-// "Erra (Deluxe Edition) (Remastered)" → "Erra"  (strips iteratively)
-static QString stripVariantSuffixes(const QString &title, const QStringList &suffixes)
+// Strip known variant suffixes and surrounding brackets/whitespace, and
+// record which suffixes were actually removed (matchedOut) so callers can
+// rank variants by suffix identity, not just release date.
+// "Erra (Deluxe Edition)" → "Erra", matchedOut = ["Deluxe Edition"]
+// "Erra (Deluxe Edition) (Remastered)" → "Erra"  (strips iteratively, both recorded)
+static QString stripVariantSuffixes(const QString &title, const QStringList &suffixes,
+                                    QStringList *matchedOut = nullptr)
 {
     QString result = title;
     bool stripped = true;
@@ -868,6 +874,7 @@ static QString stripVariantSuffixes(const QString &title, const QStringList &suf
             candidate.remove(re);
             if (candidate != result) {
                 result = candidate.trimmed();
+                if (matchedOut) *matchedOut << suffix;
                 stripped = true;
             }
         }
@@ -878,7 +885,7 @@ static QString stripVariantSuffixes(const QString &title, const QStringList &suf
 static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
                                                const QStringList &suffixes,
                                                bool preferFirstRelease,
-                                               bool preferFirstDefault)
+                                               const QStringList &defaultPriority)
 {
     if (suffixes.isEmpty()) {
         // No grouping — every album is its own group
@@ -893,7 +900,10 @@ static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
         return groups;
     }
 
-    struct IndexedAlbum { Album album; int index; };
+    // matchedSuffixes: which suffix(es) this specific variant's title matched
+    // during stripping — empty means it's the un-suffixed "Original" release.
+    // Drives pickDefault() below; releaseOrderLess/pickByRelease don't touch it.
+    struct IndexedAlbum { Album album; int index; QStringList matchedSuffixes; };
 
     // Map (artistId, strippedTitle) → variants seen so far, each tagged with
     // its position in the caller's already-sorted 'albums' list (year DESC,
@@ -903,20 +913,21 @@ static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
 
     for (int i = 0; i < albums.size(); ++i) {
         const Album &a = albums[i];
-        QString stripped = stripVariantSuffixes(a.title, suffixes);
+        QStringList matched;
+        QString stripped = stripVariantSuffixes(a.title, suffixes, &matched);
         QString key = QString("%1\x01%2").arg(a.artistId).arg(stripped.toLower());
         if (!keyToIndex.contains(key)) {
             keyToIndex[key] = ordered.size();
             ordered << qMakePair(key, QList<IndexedAlbum>{});
         }
-        ordered[keyToIndex[key]].second << IndexedAlbum{a, i};
+        ordered[keyToIndex[key]].second << IndexedAlbum{a, i, matched};
     }
 
     // Canonical release order for a group's variants: known years ascending
     // (oldest → newest), unknown years last, ties broken by shortest title
     // then alphabetical. This is what the right-click menu displays, and
-    // it's also what primary/defaultVariant get picked from below — so
-    // "first" always means the same thing everywhere: earliest known release.
+    // it's also what primary gets picked from below — so "first" always
+    // means the same thing everywhere: earliest known release.
     auto releaseOrderLess = [](const IndexedAlbum &a, const IndexedAlbum &b) {
         bool aKnown = a.album.year > 0, bKnown = b.album.year > 0;
         if (aKnown != bKnown) return aKnown;
@@ -938,6 +949,29 @@ static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
         return sorted.last();
     };
 
+    // Picks the default (shown/played) variant per the user's ranked
+    // priority list: walk it top to bottom, first token with a match in
+    // this group wins. kOriginalToken matches the first variant with no
+    // matched suffixes at all; any other token matches the first variant
+    // whose matchedSuffixes contains it (case-insensitive). 'sorted' is
+    // already release-order, so ties on the same token (e.g. two
+    // "Remastered" reissues) resolve to the earlier release. Falls back to
+    // sorted.first() if the list is empty or nothing in it matches.
+    auto pickDefault = [&defaultPriority](const QList<IndexedAlbum> &sorted) -> const IndexedAlbum& {
+        for (const QString &token : defaultPriority) {
+            if (token == Database::kOriginalToken) {
+                for (const IndexedAlbum &ia : sorted)
+                    if (ia.matchedSuffixes.isEmpty())
+                        return ia;
+            } else {
+                for (const IndexedAlbum &ia : sorted)
+                    if (ia.matchedSuffixes.contains(token, Qt::CaseInsensitive))
+                        return ia;
+            }
+        }
+        return sorted.first();
+    };
+
     QList<QPair<int, Database::AlbumGroup>> positioned;
 
     for (auto &pair : ordered) {
@@ -945,7 +979,7 @@ static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
         std::sort(members.begin(), members.end(), releaseOrderLess);
 
         const IndexedAlbum &primaryVariant = pickByRelease(members, preferFirstRelease);
-        const IndexedAlbum &defaultVariant = pickByRelease(members, preferFirstDefault);
+        const IndexedAlbum &defaultVariant = pickDefault(members);
 
         Database::AlbumGroup g;
         g.primary        = primaryVariant.album;
@@ -955,8 +989,8 @@ static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
 
         // The group's slot in the grid follows wherever its primary variant
         // ranked in the caller's original sorted list — entirely independent
-        // of preferFirstDefault, so changing "default variant" never moves
-        // the tile.
+        // of the default-variant priority list, so re-ranking it never
+        // moves the tile.
         positioned << qMakePair(primaryVariant.index, g);
     }
 
@@ -975,26 +1009,26 @@ static QList<Database::AlbumGroup> groupAlbums(const QList<Album> &albums,
 QList<Database::AlbumGroup> Database::albumGroupsByArtist(int artistId,
                                                           const QStringList &suffixes,
                                                           bool preferFirstRelease,
-                                                          bool preferFirstDefault)
+                                                          const QStringList &defaultPriority)
 {
-    return groupAlbums(albumsByArtist(artistId), suffixes, preferFirstRelease, preferFirstDefault);
+    return groupAlbums(albumsByArtist(artistId), suffixes, preferFirstRelease, defaultPriority);
 }
 
 QList<Database::AlbumGroup> Database::albumGroupsByFieldSelection(
     const QMap<QString,QString> &fieldValues, const QStringList &suffixes,
-    bool preferFirstRelease, bool preferFirstDefault)
+    bool preferFirstRelease, const QStringList &defaultPriority)
 {
-    return groupAlbums(albumsByFieldSelection(fieldValues), suffixes, preferFirstRelease, preferFirstDefault);
+    return groupAlbums(albumsByFieldSelection(fieldValues), suffixes, preferFirstRelease, defaultPriority);
 }
 
 QList<Database::AlbumGroup> Database::albumGroupsRecentlyAdded(
-    const QStringList &suffixes, bool preferFirstRelease, bool preferFirstDefault, int limit)
+    const QStringList &suffixes, bool preferFirstRelease, const QStringList &defaultPriority, int limit)
 {
-    return groupAlbums(albumsRecentlyAdded(limit), suffixes, preferFirstRelease, preferFirstDefault);
+    return groupAlbums(albumsRecentlyAdded(limit), suffixes, preferFirstRelease, defaultPriority);
 }
 
 QList<Database::AlbumGroup> Database::albumGroupsRecentlyReleased(
-    const QStringList &suffixes, bool preferFirstRelease, bool preferFirstDefault, int limit)
+    const QStringList &suffixes, bool preferFirstRelease, const QStringList &defaultPriority, int limit)
 {
-    return groupAlbums(albumsRecentlyReleased(limit), suffixes, preferFirstRelease, preferFirstDefault);
+    return groupAlbums(albumsRecentlyReleased(limit), suffixes, preferFirstRelease, defaultPriority);
 }

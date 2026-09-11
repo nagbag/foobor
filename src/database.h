@@ -117,6 +117,11 @@ public:
     // Albums sorted by year DESC (Recently Released).
     QList<Album> albumsRecentlyReleased(int limit = 100);
 
+    // Sentinel token for the "default variant" priority list, representing
+    // the un-suffixed original release. Deliberately not a plain word like
+    // "Original" so a user's own suffix can never collide with it.
+    static const QString kOriginalToken;
+
     struct AlbumGroup {
         Album        primary;          // determines this group's position/sort order only
         Album        defaultVariant;   // the variant whose art/title/year/tracks are shown — everything but position
@@ -125,17 +130,17 @@ public:
 
     QList<AlbumGroup> albumGroupsByArtist(int artistId, const QStringList &suffixes,
                                           bool preferFirstRelease = false,
-                                          bool preferFirstDefault = false);
+                                          const QStringList &defaultPriority = QStringList());
     QList<AlbumGroup> albumGroupsByFieldSelection(const QMap<QString,QString> &fieldValues,
                                                   const QStringList &suffixes,
                                                   bool preferFirstRelease = false,
-                                                  bool preferFirstDefault = false);
+                                                  const QStringList &defaultPriority = QStringList());
     QList<AlbumGroup> albumGroupsRecentlyAdded(const QStringList &suffixes,
                                                bool preferFirstRelease = false,
-                                               bool preferFirstDefault = false, int limit = 100);
+                                               const QStringList &defaultPriority = QStringList(), int limit = 100);
     QList<AlbumGroup> albumGroupsRecentlyReleased(const QStringList &suffixes,
                                                   bool preferFirstRelease = false,
-                                                  bool preferFirstDefault = false, int limit = 100);
+                                                  const QStringList &defaultPriority = QStringList(), int limit = 100);
 
     struct FeaturedCredit {
         QString personName;
