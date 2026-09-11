@@ -25,6 +25,7 @@ public:
     // Playlist management
     void setPlaylist(const QStringList &paths);
     void playIndex(int index);
+    void loadIndex(int index);   // load + preroll like playIndex(), but leave paused (used to restore last session's track without auto-playing)
     void playNext();
 
     // Transport

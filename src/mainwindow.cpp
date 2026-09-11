@@ -231,7 +231,13 @@ MainWindow::MainWindow(QWidget *parent)
             m_shortcutManager, &GlobalShortcutManager::reload);
 
     loadArtists();
+
+    // Must run after tagLoader/lyricsLoader/etc. all exist above, since
+    // restoring a track fires the normal trackChanged path (art, lyrics,
+    // tag refresh) exactly as if the user had clicked it.
+    restorePlaylistState();
 }
+
 // In mainwindow.cpp, near the top as file-scope helpers:
 static QStringList loadVariantSuffixes()
 {
@@ -1160,6 +1166,12 @@ void MainWindow::saveLayout()
     s.setValue("artistAlbumSplit", m_artistAlbumSplit->saveState());
     s.setValue("albumInfoSplit", m_albumInfoSplit->saveState());
     m_browserWidget->saveState();
+
+    QByteArray playlistData;
+    QDataStream playlistStream(&playlistData, QIODevice::WriteOnly);
+    playlistStream << m_playlistView->entries();
+    s.setValue("playlist/savedEntries", playlistData);
+    s.setValue("playlist/savedCurrentRow", m_currentPlaylistRow);
 }
 
 void MainWindow::restoreLayout()
@@ -1192,6 +1204,30 @@ void MainWindow::restoreLayout()
         m_settingVolumeProgrammatically = false;
         m_gst->setVolume(raw);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Restores the playlist and current track from the last session, loaded
+// paused (not playing) at the top of the track — hitting play resumes from
+// there. Reuses the exact same trackChanged path a live click on a track
+// would take, so art/lyrics/ReplayGain/tag-refresh all happen identically.
+void MainWindow::restorePlaylistState()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    QByteArray data = s.value("playlist/savedEntries").toByteArray();
+    if (data.isEmpty()) return;
+
+    QDataStream stream(data);
+    QList<PlaylistEntry> entries;
+    stream >> entries;
+    if (entries.isEmpty()) return;
+
+    m_playlistView->setEntries(entries);   // also fires entriesChanged -> m_gst->setPlaylist(...)
+    startTagLoading();
+
+    int savedRow = s.value("playlist/savedCurrentRow", -1).toInt();
+    if (savedRow >= 0 && savedRow < entries.size())
+        m_gst->loadIndex(savedRow);   // paused load; trackChanged -> onTrackChanged does the rest
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)

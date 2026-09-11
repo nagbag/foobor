@@ -162,6 +162,17 @@ void GstPlayer::playIndex(int index)
     emit trackChanged(m_currentIndex);
 }
 
+void GstPlayer::loadIndex(int index)
+{
+    if (index < 0 || index >= m_playlist.size()) return;
+    m_currentIndex = index;
+    m_aboutToFinishFired = false;
+    loadCurrent();   // sets state to READY, sets the URI — same as playIndex()
+    if (m_playbin)
+        gst_element_set_state(m_playbin, GST_STATE_PAUSED);   // preroll for duration/position queries, but don't start audio
+    emit trackChanged(m_currentIndex);
+}
+
 void GstPlayer::playNext()
 {
     int next = m_currentIndex + 1;

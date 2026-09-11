@@ -4,6 +4,7 @@
 #include <QTreeWidgetItem>
 #include <QSettings>
 #include <QVector>
+#include <QDataStream>
 
 #include "titleformat.h"
 class QMenu;
@@ -28,6 +29,12 @@ struct PlaylistEntry {
     double rgAlbumPeak = 0.0;
     bool   hasRgAlbumGain = false;
 };
+
+// Persistence for "restore last playlist on startup" (MainWindow's
+// save/restorePlaylistState). Field order must match exactly between the
+// two operators. Defined in playlistWidget.cpp.
+QDataStream &operator<<(QDataStream &out, const PlaylistEntry &e);
+QDataStream &operator>>(QDataStream &in, PlaylistEntry &e);
 
 struct ColumnDef {
     QString name;

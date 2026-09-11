@@ -79,7 +79,8 @@ A foobar2000-like music player for Linux.
 - [ ] Progress bar make smoother with short tracks.
 - [ ] Spectrum and colours should not just pause when toggled off, they should disappear.
 - [ ] Refresh album art from new tag? Full re-scan doesn't seem to do it.
-- [ ] Start of application should bring up the previously closed music. Also, the "no music queued" state looks different in its UI to normal playing state. Fix.
+* [x] Start of application should bring up the previously closed music. 
+- [ ] Also, the "no music queued" state looks different in its UI to normal playing state. Fix.
 
 
 ### Short-Term

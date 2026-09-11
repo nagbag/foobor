@@ -29,6 +29,28 @@ static const char *kAlbumMime = "application/x-albumid";
 static const char *kAlbumsMime = "application/x-albumids";
 static const char *kInternalMime = "application/x-playlist-rows";
 
+// ---------------------------------------------------------------------------
+// PlaylistEntry serialization — used to persist the playlist across restarts
+// (see MainWindow::saveLayout / restorePlaylistState). QHash<QString,QString>
+// streams natively via Qt; every other field is a plain value type.
+QDataStream &operator<<(QDataStream &out, const PlaylistEntry &e)
+{
+    out << e.filePath << e.artPath << e.title << e.artist << e.album << e.genre
+        << e.extraTags << e.trackNumber << e.discNumber << e.durationMs << e.year
+        << e.playCount << e.rgTrackGain << e.rgTrackPeak << e.hasRgTrackGain
+        << e.rgAlbumGain << e.rgAlbumPeak << e.hasRgAlbumGain;
+    return out;
+}
+
+QDataStream &operator>>(QDataStream &in, PlaylistEntry &e)
+{
+    in >> e.filePath >> e.artPath >> e.title >> e.artist >> e.album >> e.genre
+        >> e.extraTags >> e.trackNumber >> e.discNumber >> e.durationMs >> e.year
+        >> e.playCount >> e.rgTrackGain >> e.rgTrackPeak >> e.hasRgTrackGain
+        >> e.rgAlbumGain >> e.rgAlbumPeak >> e.hasRgAlbumGain;
+    return in;
+}
+
 PlaylistWidget::PlaylistWidget(QWidget *parent)
     : QTreeWidget(parent)
 {

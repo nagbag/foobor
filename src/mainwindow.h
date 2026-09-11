@@ -102,6 +102,7 @@ private:
 
     void saveLayout();
     void restoreLayout();
+    void restorePlaylistState();   // restores last session's playlist + current track, paused
     void applyVolumeRange();
     void pollExternalVolume();
     void closeEvent(QCloseEvent *event) override;
