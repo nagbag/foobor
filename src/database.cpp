@@ -905,6 +905,40 @@ void Database::addTrackArtistLink(int trackId, const QString &artistName)
     ins.exec();
 }
 
+// ---------------------------------------------------------------------------
+void Database::expandBandMemberAttributions()
+{
+    QSqlQuery q(m_db);
+    q.exec(
+        "SELECT ta.track_id, ta.artist_id, al.year "
+        "FROM track_artists ta "
+        "JOIN tracks t  ON t.id  = ta.track_id "
+        "JOIN albums al ON al.id = t.album_id "
+        "WHERE al.year > 0"
+        );
+
+    // Snapshot first — addTrackArtistLink() below writes to track_artists,
+    // and mutating that table while a query over it is still open isn't safe.
+    QList<int> trackIds, artistIds, years;
+    while (q.next()) {
+        trackIds  << q.value(0).toInt();
+        artistIds << q.value(1).toInt();
+        years     << q.value(2).toInt();
+    }
+
+    for (int i = 0; i < trackIds.size(); ++i) {
+        QList<BandMember> members = membersOfBand(artistIds[i]);
+        if (members.isEmpty()) continue;   // not a "band" (no recorded members) — nothing to expand
+
+        for (const BandMember &m : members) {
+            bool beforeStart = (m.startYear > 0 && years[i] < m.startYear);
+            bool afterEnd    = (m.endYear   > 0 && years[i] > m.endYear);
+            if (!beforeStart && !afterEnd)
+                addTrackArtistLink(trackIds[i], m.personName);
+        }
+    }
+}
+
 QList<Database::BandMember> Database::membersOfBand(int artistId)
 {
     QList<BandMember> list;

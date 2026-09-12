@@ -48,6 +48,12 @@ void Scanner::scan(const QStringList &directories, ScanMode mode)
         emit fileScanned(path);
     }
 
+    // Runs once, after every file in this scan has been processed — see
+    // Database::expandBandMemberAttributions() for why band-member
+    // attribution (including collaborating bands named via multi-artist
+    // tagging) has to be a separate pass rather than done inline per-file.
+    m_db->expandBandMemberAttributions();
+
     emit scanFinished(added, updated);
 }
 
@@ -301,16 +307,12 @@ void Scanner::processFile(const QString &filePath, int &added, int &updated)
     bool isNew = m_db->trackNeedsUpdate(filePath, mtime);
     int trackId = m_db->upsertTrack(t);
 
-    // BANDMEMBERS tag → band_members table. Kept in scope below (as
-    // parsedBandMembers) so the same parsed list also drives per-track
-    // artist attribution further down — see the tenure-matching loop after
-    // setTrackArtists().
+    // BANDMEMBERS tag → band_members table.
     QString bandMembersRaw = getProp("BANDMEMBERS");
-    QList<Database::BandMember> parsedBandMembers;
     if (!bandMembersRaw.isEmpty()) {
-        parsedBandMembers = parseBandMembers(artistId, bandMembersRaw);
-        if (!parsedBandMembers.isEmpty())
-            m_db->upsertBandMembers(artistId, parsedBandMembers);
+        QList<Database::BandMember> members = parseBandMembers(artistId, bandMembersRaw);
+        if (!members.isEmpty())
+            m_db->upsertBandMembers(artistId, members);
     }
 
     // Split once, reused for both track_artists (multi-artist tagging) and
@@ -322,31 +324,17 @@ void Scanner::processFile(const QString &filePath, int &added, int &updated)
     // Multi-artist tagging: every named artist gets linked to this track via
     // track_artists, so each is separately browsable under the Artist field
     // and loading an album under one only queues that artist's track(s).
-    // Must run BEFORE band-member attribution below — this call clears and
-    // replaces this track's links, so anything added afterwards survives,
-    // but anything added before would be wiped.
+    //
+    // Band-member attribution — both a band's own members, and members of
+    // any other band named here via multi-artist tagging (e.g.
+    // "Bring Me the Horizon;Babymetal") — is handled by
+    // Database::expandBandMemberAttributions(), run once after the whole
+    // scan finishes (see Scanner::scan()). It can't be done reliably here
+    // per-file: a collaborating band's own member data (Babymetal's) might
+    // not exist yet if that band's own albums haven't been scanned yet in
+    // this same pass.
     if (trackId != -1 && !artistParts.isEmpty())
         m_db->setTrackArtists(trackId, artistParts);
-
-    // Band-member attribution: someone named in BANDMEMBERS whose tenure
-    // (e.g. "2004–present") covers this track's release year is credited as
-    // an artist on it too — same in/out tenure check as
-    // ArtistInfoWidget::activeInYear, just applied at scan time instead of
-    // render time. Skipped entirely when the year is unknown (0) — no year
-    // means no way to test tenure. addTrackArtistLink() (not
-    // setTrackArtists()) layers this on top of the ARTIST-tag links above
-    // rather than replacing them. Because every track in an album goes
-    // through this same check independently, a qualifying album ends up
-    // with every one of its tracks attributed to that person, not just one
-    // song — that's what makes this "whole releases," not "features on."
-    if (trackId != -1 && year > 0) {
-        for (const Database::BandMember &m : parsedBandMembers) {
-            bool beforeStart = (m.startYear > 0 && year < m.startYear);
-            bool afterEnd    = (m.endYear   > 0 && year > m.endYear);
-            if (!beforeStart && !afterEnd)
-                m_db->addTrackArtistLink(trackId, m.personName);
-        }
-    }
 
     // Featured artists: ARTIST tag entries that aren't the album artist
     QStringList featured;

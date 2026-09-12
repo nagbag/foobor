@@ -175,6 +175,17 @@ public:
     // the same (trackId, artistName) pair.
     void addTrackArtistLink(int trackId, const QString &artistName);
 
+    // Post-scan pass, called once by Scanner after every file in a scan has
+    // been processed. For every track_artists link (track, artist), if that
+    // artist is itself a "band" (has rows in band_members — from its own
+    // BANDMEMBERS tag), attributes the track to each member whose tenure
+    // covers the track's release year. Covers both a band's own tracks and
+    // a track that names a second band via multi-artist tagging (e.g.
+    // "Bring Me the Horizon;Babymetal") — runs after the whole library is
+    // scanned specifically so it doesn't depend on which band's files got
+    // processed first.
+    void expandBandMemberAttributions();
+
     // Band member / featured artist writes
     void upsertBandMembers(int artistId, const QList<BandMember> &members);
     void upsertFeaturedArtists(int trackId, const QStringList &names);
