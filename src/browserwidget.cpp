@@ -135,22 +135,6 @@ void BrowserWidget::buildMenu(QMenu *menu)
         connect(act, &QAction::triggered, this, [this, f]{ toggleField(f); });
     }
 
-    // "Multiple Columns" only means something once a second field exists to
-    // combine with — hidden alongside the rest of allFields above, not deleted.
-    if (allFields.size() > 1) {
-        colMenu->addSeparator();
-
-        // "Multiple Columns" toggle.
-        // Greyed out (can't turn off) when 3+ fields are active.
-        auto *multiAct = colMenu->addAction("Multiple Columns");
-        multiAct->setCheckable(true);
-        multiAct->setChecked(m_multiColumn);
-        if (m_activeFields.size() >= 3)
-            multiAct->setEnabled(false);   // can't disable once 3 columns exist
-        connect(multiAct, &QAction::triggered, this, [this](bool checked){
-            setMultiColumn(checked);
-        });
-    }
 
     // ── Display submenu ───────────────────────────────────────────────────
     QMenu *displayMenu = menu->addMenu("Display");
@@ -351,7 +335,6 @@ void BrowserWidget::saveState()
     for (Field f : m_activeFields)
         fieldNames << fieldName(f);
     s.setValue("browser/activeFields",   fieldNames);
-    s.setValue("browser/multiColumn",    m_multiColumn);
     s.setValue("browser/summaryAll",     m_summaryAll);
     s.setValue("browser/summaryRecent",  m_summaryRecent);
     s.setValue("browser/summaryRelease", m_summaryRelease);
@@ -373,7 +356,9 @@ void BrowserWidget::restoreState()
             m_activeFields << Field::AlbumArtist;
     }
 
-    m_multiColumn    = s.value("browser/multiColumn",    false).toBool();
+    // Multiple Columns option removed — field checkboxes always behave as
+    // a single-select switch now (see toggleField()'s !m_multiColumn branch).
+    m_multiColumn    = false;
     m_summaryAll     = s.value("browser/summaryAll",     true).toBool();
     m_summaryRecent  = s.value("browser/summaryRecent",  true).toBool();
     m_summaryRelease = s.value("browser/summaryRelease", true).toBool();

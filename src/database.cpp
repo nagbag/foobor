@@ -890,6 +890,21 @@ void Database::setTrackArtists(int trackId, const QStringList &artistNames)
     }
 }
 
+// ---------------------------------------------------------------------------
+void Database::addTrackArtistLink(int trackId, const QString &artistName)
+{
+    QString name = artistName.trimmed();
+    if (name.isEmpty()) return;
+
+    int artistId = upsertArtist(name);
+
+    QSqlQuery ins(m_db);
+    ins.prepare("INSERT OR IGNORE INTO track_artists (track_id, artist_id) VALUES (?, ?)");
+    ins.addBindValue(trackId);
+    ins.addBindValue(artistId);
+    ins.exec();
+}
+
 QList<Database::BandMember> Database::membersOfBand(int artistId)
 {
     QList<BandMember> list;

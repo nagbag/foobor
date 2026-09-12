@@ -301,12 +301,16 @@ void Scanner::processFile(const QString &filePath, int &added, int &updated)
     bool isNew = m_db->trackNeedsUpdate(filePath, mtime);
     int trackId = m_db->upsertTrack(t);
 
-    // BANDMEMBERS tag → band_members table
+    // BANDMEMBERS tag → band_members table. Kept in scope below (as
+    // parsedBandMembers) so the same parsed list also drives per-track
+    // artist attribution further down — see the tenure-matching loop after
+    // setTrackArtists().
     QString bandMembersRaw = getProp("BANDMEMBERS");
+    QList<Database::BandMember> parsedBandMembers;
     if (!bandMembersRaw.isEmpty()) {
-        QList<Database::BandMember> members = parseBandMembers(artistId, bandMembersRaw);
-        if (!members.isEmpty())
-            m_db->upsertBandMembers(artistId, members);
+        parsedBandMembers = parseBandMembers(artistId, bandMembersRaw);
+        if (!parsedBandMembers.isEmpty())
+            m_db->upsertBandMembers(artistId, parsedBandMembers);
     }
 
     // Split once, reused for both track_artists (multi-artist tagging) and
@@ -318,8 +322,31 @@ void Scanner::processFile(const QString &filePath, int &added, int &updated)
     // Multi-artist tagging: every named artist gets linked to this track via
     // track_artists, so each is separately browsable under the Artist field
     // and loading an album under one only queues that artist's track(s).
+    // Must run BEFORE band-member attribution below — this call clears and
+    // replaces this track's links, so anything added afterwards survives,
+    // but anything added before would be wiped.
     if (trackId != -1 && !artistParts.isEmpty())
         m_db->setTrackArtists(trackId, artistParts);
+
+    // Band-member attribution: someone named in BANDMEMBERS whose tenure
+    // (e.g. "2004–present") covers this track's release year is credited as
+    // an artist on it too — same in/out tenure check as
+    // ArtistInfoWidget::activeInYear, just applied at scan time instead of
+    // render time. Skipped entirely when the year is unknown (0) — no year
+    // means no way to test tenure. addTrackArtistLink() (not
+    // setTrackArtists()) layers this on top of the ARTIST-tag links above
+    // rather than replacing them. Because every track in an album goes
+    // through this same check independently, a qualifying album ends up
+    // with every one of its tracks attributed to that person, not just one
+    // song — that's what makes this "whole releases," not "features on."
+    if (trackId != -1 && year > 0) {
+        for (const Database::BandMember &m : parsedBandMembers) {
+            bool beforeStart = (m.startYear > 0 && year < m.startYear);
+            bool afterEnd    = (m.endYear   > 0 && year > m.endYear);
+            if (!beforeStart && !afterEnd)
+                m_db->addTrackArtistLink(trackId, m.personName);
+        }
+    }
 
     // Featured artists: ARTIST tag entries that aren't the album artist
     QStringList featured;

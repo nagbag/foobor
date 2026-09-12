@@ -167,6 +167,14 @@ public:
     // links for this track.
     void setTrackArtists(int trackId, const QStringList &artistNames);
 
+    // Links a single additional artist to a track WITHOUT clearing existing
+    // links — unlike setTrackArtists(), which replaces the full set. Used to
+    // attribute a band member (from the BANDMEMBERS tag) to tracks released
+    // during their tenure, layered on top of whatever setTrackArtists()
+    // already established from the ARTIST tag. Safe to call repeatedly for
+    // the same (trackId, artistName) pair.
+    void addTrackArtistLink(int trackId, const QString &artistName);
+
     // Band member / featured artist writes
     void upsertBandMembers(int artistId, const QList<BandMember> &members);
     void upsertFeaturedArtists(int trackId, const QStringList &names);
