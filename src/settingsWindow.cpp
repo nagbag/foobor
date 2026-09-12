@@ -228,6 +228,10 @@ void SettingsWindow::saveAllSettings()
     s.setValue("statusbar/visible", m_showStatusBarCheck->isChecked());
     emit statusBarSettingsChanged();
 
+    // Library — multi-artist tagging (no signal: Scanner reads this fresh
+    // at scan time, same pattern as variantSuffixes etc.)
+    s.setValue("library/multiArtistSeparator", m_multiArtistSeparatorEdit->text());
+
     // Library — keyboard navigation (no signal: MainWindow re-reads this
     // QSettings key fresh each time Enter is pressed on an album)
     s.setValue("browser/enterAction", m_browserEnterActionCombo->currentData().toString());
@@ -777,6 +781,29 @@ void SettingsWindow::buildLibraryPage()
     scanVbox->addWidget(hardBtn);
     scanVbox->addWidget(softBtn);
     vbox->addWidget(scanGroup);
+
+    auto *multiArtistGroup = new QGroupBox("Multi-artist tagging");
+    auto *multiArtistVbox  = new QVBoxLayout(multiArtistGroup);
+
+    auto *sepRow = new QHBoxLayout;
+    sepRow->addWidget(new QLabel("Separator between multiple artists in the Artist tag:"));
+    m_multiArtistSeparatorEdit = new QLineEdit;
+    m_multiArtistSeparatorEdit->setFixedWidth(80);
+    QSettings mas("MusicPlayer", "musicplayer");
+    m_multiArtistSeparatorEdit->setText(mas.value("library/multiArtistSeparator", ";").toString());
+    sepRow->addWidget(m_multiArtistSeparatorEdit);
+    sepRow->addStretch();
+    multiArtistVbox->addLayout(sepRow);
+
+    auto *multiArtistHint = new QLabel(
+        "e.g. \";\", \"/\", \"//\", or \", \" — an Artist tag of \"A; B\" becomes two "
+        "separately-browsable artists, A and B. Requires a full rescan to apply to "
+        "already-scanned files.");
+    multiArtistHint->setWordWrap(true);
+    multiArtistHint->setStyleSheet("color: #888; font-size: 11px;");
+    multiArtistVbox->addWidget(multiArtistHint);
+
+    vbox->addWidget(multiArtistGroup);
 
     m_libraryScanStatusLabel = new QLabel("", page);
     m_libraryScanStatusLabel->setStyleSheet("color: #aaa; font-size: 11px;");

@@ -801,8 +801,15 @@ QList<PlaylistEntry> MainWindow::albumEntries(int albumId)
     Album album = m_db->albumById(albumId);
     QString artistName = m_db->artistById(album.artistId).name;
 
+    // Browsing by the per-track Artist field restricts a clicked album to
+    // just that artist's tracks (e.g. one featured song), rather than every
+    // track on the album — see m_currentArtistFilter.
+    QList<Track> tracks = m_currentArtistFilter.isEmpty()
+                              ? m_db->tracksByAlbum(albumId)
+                              : m_db->tracksByAlbumForArtist(albumId, m_currentArtistFilter);
+
     QList<PlaylistEntry> entries;
-    for (const Track &t : m_db->tracksByAlbum(albumId)) {
+    for (const Track &t : tracks) {
         PlaylistEntry e;
         e.filePath    = t.filePath;
         e.artPath     = album.artPath;
@@ -851,6 +858,10 @@ void MainWindow::onBrowserFieldsChanged()
 void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> fieldValues,
                                            int summaryId)
 {
+    // Empty for every branch except a genuine Artist-field selection below —
+    // covers summary rows and Album Artist browsing too, so a stale filter
+    // never survives switching away from Artist.
+    m_currentArtistFilter = fieldValues.value(BrowserWidget::Field::Artist);
 
     QStringList suffixes           = loadVariantSuffixes();
     bool        preferFirstRelease = loadPreferFirstRelease();

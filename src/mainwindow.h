@@ -123,6 +123,13 @@ private:
     BrowserWidget *m_browserWidget    = nullptr;
     QWidget       *m_browserContainer = nullptr;  // the makePanel() frame
 
+    // Set when browsing by the per-track Artist field (not Album Artist) —
+    // holds the selected artist's name so albumEntries() loads only that
+    // artist's tracks from a clicked album, not the whole album. Empty
+    // whenever browsing by Album Artist, a summary row, or another field.
+    // See onBrowserSelectionChanged() / albumEntries().
+    QString m_currentArtistFilter;
+
     // Album panel
     AlbumListModel *m_albumModel    = nullptr;
     AlbumGridView  *m_albumGridView = nullptr;

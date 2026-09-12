@@ -117,12 +117,12 @@ void BrowserWidget::populate(const QList<QStringList> &rows)
 // ---------------------------------------------------------------------------
 void BrowserWidget::buildMenu(QMenu *menu)
 {
-    // Only Album Artist is exposed for now. Artist/Genre/Year/Folder are
-    // fully implemented below (toggleField(), fieldLabel(), persistence,
-    // etc. are untouched) — just add them back to this list when ready.
+    // Album Artist and Artist (per-track, multi-artist-tagging aware) are
+    // exposed. Genre/Year/Folder remain implemented but hidden — add them
+    // back to this list when ready.
     const QList<Field> allFields = {
-        Field::AlbumArtist
-        // Field::Artist, Field::Genre, Field::Year, Field::Folder
+        Field::AlbumArtist, Field::Artist
+        // Field::Genre, Field::Year, Field::Folder
     };
 
     // ── Columns submenu ───────────────────────────────────────────────────

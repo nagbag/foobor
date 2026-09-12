@@ -7,6 +7,7 @@
 #include <QStandardPaths>
 #include <QCryptographicHash>
 #include <QFile>
+#include <QSettings>
 
 // TagLib headers
 #include <taglib/fileref.h>
@@ -150,6 +151,27 @@ static bool parseReplayGainDb(const QString &raw, double &outDb)
     return ok;
 }
 
+// Splits a raw Artist tag on the user's configured multi-artist separator
+// (Settings → Library → Multi-artist tagging), trimming each result and
+// dropping empties. Used both for track_artists (Database::setTrackArtists)
+// and featured-artist detection below — same tag, same split, so changing
+// the separator affects both consistently instead of one silently staying
+// hardcoded to ";" while the other becomes configurable.
+static QStringList splitArtistTag(const QString &raw)
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    QString sep = s.value("library/multiArtistSeparator", ";").toString();
+    if (sep.isEmpty()) sep = ";";   // guard against an accidentally-blanked setting
+
+    QStringList parts;
+    for (const QString &part : raw.split(sep, Qt::SkipEmptyParts)) {
+        QString trimmed = part.trimmed();
+        if (!trimmed.isEmpty())
+            parts << trimmed;
+    }
+    return parts;
+}
+
 static QList<Database::BandMember> parseBandMembers(int artistId, const QString &raw)
 {
     QList<Database::BandMember> result;
@@ -287,14 +309,23 @@ void Scanner::processFile(const QString &filePath, int &added, int &updated)
             m_db->upsertBandMembers(artistId, members);
     }
 
-    // Featured artists: ARTIST tag entries that aren't the album artist
+    // Split once, reused for both track_artists (multi-artist tagging) and
+    // featured-artist detection just below.
     QString artistTag = getProp("ARTIST");
     if (artistTag.isEmpty()) artistTag = trackArtist;
-    QStringList artistParts = artistTag.split(';', Qt::SkipEmptyParts);
+    QStringList artistParts = splitArtistTag(artistTag);
+
+    // Multi-artist tagging: every named artist gets linked to this track via
+    // track_artists, so each is separately browsable under the Artist field
+    // and loading an album under one only queues that artist's track(s).
+    if (trackId != -1 && !artistParts.isEmpty())
+        m_db->setTrackArtists(trackId, artistParts);
+
+    // Featured artists: ARTIST tag entries that aren't the album artist
     QStringList featured;
     for (const QString &a : artistParts)
-        if (a.trimmed().compare(albumArtist, Qt::CaseInsensitive) != 0)
-            featured << a.trimmed();
+        if (a.compare(albumArtist, Qt::CaseInsensitive) != 0)
+            featured << a;
     if (trackId != -1 && !featured.isEmpty())
         m_db->upsertFeaturedArtists(trackId, featured);
 

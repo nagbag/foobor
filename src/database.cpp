@@ -44,11 +44,13 @@ void Database::close()
     if (m_db.isOpen())
         m_db.close();
 }
+
 void Database::clearAll()
 {
     QSqlQuery q(m_db);
     q.exec("DELETE FROM playlist_tracks");
     q.exec("DELETE FROM playlists");
+    q.exec("DELETE FROM track_artists");
     q.exec("DELETE FROM tracks");
     q.exec("DELETE FROM albums");
     q.exec("DELETE FROM artists");
@@ -150,9 +152,23 @@ void Database::createTables()
     )
 )");
 
+    // Multi-artist tagging: a track's Artist tag can name more than one
+    // artist (split at scan time on the Settings → Library separator).
+    // Many-to-many so "A; B" links the track to both A and B without
+    // disturbing tracks.artist_id, which stays whatever single "primary"
+    // artist the scanner assigns for backward-compatible consumers.
+    q.exec(R"(
+    CREATE TABLE IF NOT EXISTS track_artists (
+        track_id  INTEGER REFERENCES tracks(id)  ON DELETE CASCADE,
+        artist_id INTEGER REFERENCES artists(id) ON DELETE CASCADE,
+        PRIMARY KEY (track_id, artist_id)
+    )
+)");
+
     q.exec("CREATE INDEX IF NOT EXISTS idx_band_members_artist ON band_members(artist_id)");
     q.exec("CREATE INDEX IF NOT EXISTS idx_band_members_person ON band_members(person_name)");
     q.exec("CREATE INDEX IF NOT EXISTS idx_featured_person     ON featured_artists(person_name)");
+    q.exec("CREATE INDEX IF NOT EXISTS idx_track_artists_artist ON track_artists(artist_id)");
 
     QSqlQuery pragma(m_db);
     pragma.exec("PRAGMA table_info(albums)");
@@ -432,6 +448,45 @@ QList<Track> Database::tracksByAlbum(int albumId)
     return list;
 }
 
+// ---------------------------------------------------------------------------
+// Same as above, filtered to tracks where artistName is one of this track's
+// (possibly several) tagged artists, via track_artists — see setTrackArtists().
+QList<Track> Database::tracksByAlbumForArtist(int albumId, const QString &artistName)
+{
+    QList<Track> list;
+    QSqlQuery q(m_db);
+    q.prepare(
+        "SELECT t.id, t.artist_id, t.title, t.track_number, t.disc_number, "
+        "t.duration_ms, t.file_path, t.play_count, "
+        "t.rg_track_gain, t.rg_track_peak, t.has_rg_track_gain "
+        "FROM tracks t "
+        "JOIN track_artists ta ON ta.track_id = t.id "
+        "JOIN artists tar ON tar.id = ta.artist_id "
+        "WHERE t.album_id = ? AND tar.name = ? "
+        "ORDER BY t.disc_number, t.track_number"
+        );
+    q.addBindValue(albumId);
+    q.addBindValue(artistName);
+    q.exec();
+    while (q.next()) {
+        Track t;
+        t.id          = q.value(0).toInt();
+        t.albumId     = albumId;
+        t.artistId    = q.value(1).toInt();
+        t.title       = q.value(2).toString();
+        t.trackNumber = q.value(3).toInt();
+        t.discNumber  = q.value(4).toInt();
+        t.durationMs  = q.value(5).toInt();
+        t.filePath    = q.value(6).toString();
+        t.playCount   = q.value(7).toInt();
+        t.rgTrackGain    = q.value(8).toDouble();
+        t.rgTrackPeak    = q.value(9).toDouble();
+        t.hasRgTrackGain = q.value(10).toInt() != 0;
+        list.append(t);
+    }
+    return list;
+}
+
 QList<Track> Database::allTracks()
 {
     QList<Track> list;
@@ -555,7 +610,11 @@ void Database::refreshAllAlbumFolderDates()
 static QString browserFieldExpr(const QString &key)
 {
     if (key == "album_artist") return "ar.name";
-    if (key == "artist")       return "ar.name";   // same join
+    // Per-track artist, via track_artists — a track can be tagged with more
+    // than one artist (see setTrackArtists()), unlike album_artist which is
+    // one value per album. Needs its own join, added conditionally in
+    // getDistinctCombinations()/albumsByFieldSelection() below.
+    if (key == "artist")       return "ta_ar.name";
     if (key == "genre")        return "al.genre";
     if (key == "year")         return "CAST(al.year AS TEXT)";
     if (key == "folder")
@@ -615,14 +674,25 @@ QList<QStringList> Database::getDistinctCombinations(const QStringList &fieldKey
     for (int i = 0; i < fieldKeys.size(); ++i)
         whereParts << QString("col%1 IS NOT NULL AND col%1 != ''").arg(i);
 
+    // "artist" (per-track, possibly multi-valued) needs its own join beyond
+    // the standard album_artist one — added only when requested, so tracks
+    // with no track_artists rows yet (not rescanned since this feature was
+    // added) don't silently disappear from every other browser field.
+    QString extraJoin = fieldKeys.contains("artist")
+                            ? " JOIN track_artists ta ON ta.track_id = t.id "
+                              "JOIN artists ta_ar ON ta_ar.id = ta.artist_id"
+                            : QString();
+
     QString sql = QString(
                       "SELECT DISTINCT %1 "
                       "FROM tracks t "
                       "JOIN albums al ON al.id = t.album_id "
-                      "JOIN artists ar ON ar.id = al.artist_id "
-                      "WHERE %2 "
-                      "ORDER BY %3"
+                      "JOIN artists ar ON ar.id = al.artist_id"
+                      "%2 "
+                      "WHERE %3 "
+                      "ORDER BY %4"
                       ).arg(selectParts.join(", "),
+                           extraJoin,
                            whereParts.join(" AND "),
                            orderParts.join(", "));
 
@@ -647,13 +717,20 @@ QList<QStringList> Database::getDistinctCombinations(const QStringList &fieldKey
 // ---------------------------------------------------------------------------
 QList<Album> Database::albumsByFieldSelection(const QMap<QString, QString> &fieldValues)
 {
-    // Base query.
+    // Base query. Same conditional track_artists join as
+    // getDistinctCombinations() — only added when an "artist" filter is
+    // actually present in this selection.
     QString sql =
         "SELECT DISTINCT al.id, al.artist_id, al.title, al.year, al.genre, al.art_path "
         "FROM albums al "
         "JOIN artists ar ON ar.id = al.artist_id "
-        "JOIN tracks t   ON t.album_id = al.id "
-        "WHERE 1=1";
+        "JOIN tracks t   ON t.album_id = al.id ";
+
+    if (fieldValues.contains("artist"))
+        sql += "JOIN track_artists ta ON ta.track_id = t.id "
+               "JOIN artists ta_ar ON ta_ar.id = ta.artist_id ";
+
+    sql += "WHERE 1=1";
 
     QList<QPair<QString,QString>> bindings; // placeholder name -> value
 
@@ -784,6 +861,31 @@ void Database::upsertFeaturedArtists(int trackId, const QStringList &names)
         ins.prepare("INSERT INTO featured_artists (track_id, person_name) VALUES (?, ?)");
         ins.addBindValue(trackId);
         ins.addBindValue(name);
+        ins.exec();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Multi-artist tagging — see database.h and the track_artists table above.
+void Database::setTrackArtists(int trackId, const QStringList &artistNames)
+{
+    QSqlQuery del(m_db);
+    del.prepare("DELETE FROM track_artists WHERE track_id = ?");
+    del.addBindValue(trackId);
+    del.exec();
+
+    for (const QString &rawName : artistNames) {
+        QString name = rawName.trimmed();
+        if (name.isEmpty()) continue;
+
+        // Same artists table as album_artist / band members — an artist
+        // named identically in both contexts naturally resolves to one row.
+        int artistId = upsertArtist(name);
+
+        QSqlQuery ins(m_db);
+        ins.prepare("INSERT OR IGNORE INTO track_artists (track_id, artist_id) VALUES (?, ?)");
+        ins.addBindValue(trackId);
+        ins.addBindValue(artistId);
         ins.exec();
     }
 }

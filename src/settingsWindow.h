@@ -105,6 +105,7 @@ private:
 
     // Library page
     QLabel      *m_libraryFolderLabel = nullptr;
+    QLineEdit   *m_multiArtistSeparatorEdit = nullptr;   // Settings → Library → Multi-artist tagging
 
     QTreeWidget    *m_categoryList;
     QStackedWidget *m_stack;

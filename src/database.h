@@ -78,6 +78,14 @@ public:
     QList<Album>  albumsByArtist(int artistId);
     Album albumById(int albumId);
     QList<Track>  tracksByAlbum(int albumId);
+
+    // Same as tracksByAlbum(), filtered to only tracks where artistName
+    // appears among that track's (possibly multiple) tagged artists — see
+    // setTrackArtists() below. Used when the browser is filtered to a
+    // per-track Artist rather than Album Artist, so loading an album into
+    // the playlist only queues that artist's tracks.
+    QList<Track>  tracksByAlbumForArtist(int albumId, const QString &artistName);
+
     QList<Track>  allTracks();
 
     struct BandMember {
@@ -151,6 +159,13 @@ public:
     };
 
     QList<FeaturedCredit> featuredCreditsForPerson(const QString &personName);
+
+    // Multi-artist tagging: splits a track's Artist tag (by the separator
+    // configured in Settings → Library) into individual artist names, each
+    // upserted into the artists table and linked via track_artists. Called
+    // by Scanner at scan time, after upsertTrack(). Replaces any existing
+    // links for this track.
+    void setTrackArtists(int trackId, const QStringList &artistNames);
 
     // Band member / featured artist writes
     void upsertBandMembers(int artistId, const QList<BandMember> &members);
