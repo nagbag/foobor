@@ -129,6 +129,12 @@ private:
     void contextMenuEvent(QContextMenuEvent *event) override;
     void buildCopyMenu(QMenu &parentMenu, const QList<int> &indices);
 
+    // Extends selection/hover background into the gap right of the last
+    // column when columns don't fill the viewport — see constructor's
+    // setStretchLastSection(false) for why that gap can now exist.
+    void drawRow(QPainter *painter, const QStyleOptionViewItem &option,
+                 const QModelIndex &index) const override;
+
     // Header right-click menu — same enabled/disabled list as the Settings
     // dialog's column table (m_columns), just shown as a checklist.
     void buildHeaderMenu(QMenu *menu);

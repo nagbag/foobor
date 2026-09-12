@@ -22,7 +22,8 @@
 #include <QDrag>
 #include <QDataStream>
 #include <QKeyEvent>
-
+#include <QVariantAnimation>
+#include <QStyle>
 
 // Mime type we accept from the album grid
 static const char *kAlbumMime = "application/x-albumid";
@@ -56,14 +57,117 @@ QDataStream &operator>>(QDataStream &in, PlaylistEntry &e)
     return in;
 }
 
+// ---------------------------------------------------------------------------
+// Header used only by the playlist — BrowserWidget's header is untouched.
+// Two things, both scoped to this widget:
+//   1. Column-boundary lines that fade in on hover, fade out afterwards.
+//   2. Since setStretchLastSection is off (see constructor), fills the
+//      strip right of the last section with the same background used for
+//      sections, so a shrunk last column doesn't leave a mismatched patch.
+class PlaylistHeaderView : public QHeaderView
+{
+public:
+    explicit PlaylistHeaderView(Qt::Orientation orientation, QWidget *parent = nullptr)
+        : QHeaderView(orientation, parent)
+    {
+        m_fadeAnim = new QVariantAnimation(this);
+        connect(m_fadeAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant &v){
+            m_edgeOpacity = v.toReal();
+            update();
+        });
+    }
+
+protected:
+    // QHeaderView is a QAbstractItemView/QAbstractScrollArea under the
+    // hood, so mouse Enter/Leave land on its internal viewport() child
+    // widget, not on this widget — enterEvent()/leaveEvent() overridden
+    // here never fire. viewportEvent() is explicitly documented to see
+    // every event sent to the viewport, Enter/Leave included, so that's
+    // the actual hook point. (paintEvent() below is unaffected: Paint
+    // events get a special-cased forward straight to paintEvent(), which
+    // is why the column rendering itself already worked fine.)
+    bool viewportEvent(QEvent *event) override
+    {
+        if (event->type() == QEvent::Enter)
+            startFade(1.0, 120);
+        else if (event->type() == QEvent::Leave)
+            startFade(0.0, 400);
+        return QHeaderView::viewportEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        QHeaderView::paintEvent(event);
+        if (count() == 0) return;
+
+        // QHeaderView::paintEvent() (just called above) paints onto
+        // viewport(), not onto this widget — QAbstractScrollArea puts a
+        // separate viewport child on top of "this". Painting on "this"
+        // instead lands underneath that child (invisible) and isn't a
+        // valid paint device at this point in the cycle — the source of
+        // the "QPainter::begin: Paint device returned engine == 0"
+        // warnings. viewport() is also where viewportEvent() below
+        // actually receives Enter/Leave, so it's the correct target
+        // either way.
+        QPainter p(viewport());
+
+        int vpWidth  = viewport()->width();
+        int vpHeight = viewport()->height();
+
+        int used = length();
+        if (used < vpWidth) {
+            // 0,0,0,102 == rgba(0,0,0,0.4), matching "QHeaderView::section"
+            // in PlaylistWidget's stylesheet below — keep both in sync.
+            p.fillRect(QRect(used, 0, vpWidth - used, vpHeight), QColor(0, 0, 0, 102));
+        }
+
+        if (m_edgeOpacity <= 0.001) return;
+
+        // Short, vertically-centered inset rather than full header height —
+        // matches the subtler DeaDBeeF-style divider look rather than a
+        // full-height rule.
+        int inset = qRound(vpHeight * 0.2);
+        int yTop  = inset;
+        int yBot  = vpHeight - inset;
+
+        p.setPen(QPen(QColor(160, 160, 160, int(180 * m_edgeOpacity)), 1));
+        int x = 0;
+        for (int i = 0; i < count(); ++i) {
+            x += sectionSize(logicalIndex(i));
+            p.drawLine(x - 1, yTop, x - 1, yBot);
+        }
+    }
+
+private:
+    void startFade(qreal target, int durationMs)
+    {
+        m_fadeAnim->stop();
+        m_fadeAnim->setDuration(durationMs);
+        m_fadeAnim->setStartValue(m_edgeOpacity);
+        m_fadeAnim->setEndValue(target);
+        m_fadeAnim->start();
+    }
+
+    qreal m_edgeOpacity = 0.0;
+    QVariantAnimation *m_fadeAnim = nullptr;
+};
+
 PlaylistWidget::PlaylistWidget(QWidget *parent)
     : QTreeWidget(parent)
 {
+    // Must come before the header() calls below so they configure this
+    // object rather than the default QHeaderView QTreeWidget starts with.
+    setHeader(new PlaylistHeaderView(Qt::Horizontal, this));
+
     setRootIsDecorated(false);
     setSelectionBehavior(QAbstractItemView::SelectRows);
     setSelectionMode(QAbstractItemView::ExtendedSelection);
     setAlternatingRowColors(false);
-    header()->setStretchLastSection(true);
+    // Off, not true: with stretch on, the last column can never be dragged
+    // shorter than "fills remaining viewport width." drawRow() below now
+    // paints the selection/hover background into that gap itself, so this
+    // no longer leaves a highlight that stops short of the right edge.
+    header()->setStretchLastSection(false);
     header()->setSectionsMovable(false);
 
     // Accept drops from external sources (album buttons).
@@ -696,6 +800,27 @@ void PlaylistWidget::saveColumnsToSettings()
     }
     s.endArray();
     s.setValue("playlist/isplayingColumnMigrated", true);
+}
+
+// ---------------------------------------------------------------------------
+void PlaylistWidget::drawRow(QPainter *painter, const QStyleOptionViewItem &option,
+                             const QModelIndex &index) const
+{
+    QTreeWidget::drawRow(painter, option, index);
+
+    QTreeWidgetItem *item = itemFromIndex(index);
+    if (item && item->isFirstColumnSpanned())
+        return;   // group-header rows already span the full row width
+
+    int used    = header()->length();
+    int vpWidth = viewport()->width();
+    if (used >= vpWidth) return;
+
+    QRect extra(used, option.rect.top(), vpWidth - used, option.rect.height());
+    if (option.state & QStyle::State_Selected)
+        painter->fillRect(extra, QColor(255, 255, 255, 38));   // matches ::item:selected
+    else if (option.state & QStyle::State_MouseOver)
+        painter->fillRect(extra, QColor(255, 255, 255, 18));   // matches ::item:hover:!selected
 }
 
 // ---------------------------------------------------------------------------
