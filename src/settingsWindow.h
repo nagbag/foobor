@@ -17,6 +17,7 @@
 #include <QPlainTextEdit>
 #include <QListWidget>
 #include "globalshortcutmanager.h"
+#include "playlistWidget.h"   // ColumnDef, PlaylistWidget::defaultColumns()
 
 class SpectrumWidget;
 class GstPlayer;
@@ -73,6 +74,7 @@ private:
         // checkboxes correct if the View menu changed them
         // since this dialog was last shown
     void buildPlaylistPage();
+    QWidget *makeColumnShowCheckbox(bool checked);   // centered checkbox for the column table's "Show" cell
     void buildColoursPage();
     void buildSpectrumPage();
     void refreshColourPage();

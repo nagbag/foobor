@@ -144,14 +144,7 @@ void PlaylistWidget::applySettings()
     int colCount = s.beginReadArray("playlist/columns");
     if (colCount == 0) {
         s.endArray();
-        m_columns = {
-                     kPlayingColumn,
-                     { "#",        "%track%",    Qt::AlignCenter },
-                     { "Title",    "%title%",    Qt::AlignLeft   },
-                     { "Artist",   "%artist%",   Qt::AlignLeft   },
-                     { "Album",    "%album%",    Qt::AlignLeft   },
-                     { "Duration", "%duration%", Qt::AlignLeft   },
-                     };
+        m_columns = defaultColumns();
         // Nothing saved yet — this list (already including Playing) is what
         // eventually gets persisted, so mark migrated to avoid a redundant
         // migration on top of it later.
@@ -166,6 +159,9 @@ void PlaylistWidget::applySettings()
             if (align == "Center")      cd.alignment = Qt::AlignCenter;
             else if (align == "Right")  cd.alignment = Qt::AlignRight;
             else                        cd.alignment = Qt::AlignLeft;
+            // Missing key = saved before this feature existed, when it was
+            // unconditionally shown — default to shown now.
+            cd.enabled = s.value("enabled", true).toBool();
             m_columns.append(cd);
         }
         s.endArray();
@@ -317,13 +313,17 @@ void PlaylistWidget::rebuild()
     m_entryToItem.fill(nullptr, m_entries.size());
     // fprintf(stderr, "clear took %lld ms\n", timer.elapsed()); timer.restart();
 
-    setColumnCount(m_columns.size());
+    // m_columns holds every defined column, shown or hidden — only the
+    // enabled ones get a header/section here and in the row-fill loop below.
+    const QList<ColumnDef> cols = visibleColumns();
+
+    setColumnCount(cols.size());
     QStringList headers;
-    for (const ColumnDef &cd : m_columns)
+    for (const ColumnDef &cd : cols)
         headers << cd.name;
     setHeaderLabels(headers);
 
-    for (int i = 0; i < m_columns.size(); ++i)
+    for (int i = 0; i < cols.size(); ++i)
         header()->setSectionResizeMode(i, QHeaderView::Interactive);
 
     QSettings s("MusicPlayer", "musicplayer");
@@ -355,10 +355,10 @@ void PlaylistWidget::rebuild()
         }
 
         auto *row = new QTreeWidgetItem(this);
-        for (int col = 0; col < m_columns.size(); ++col) {
-            QString text = resolveFormat(m_columns[col].pattern, e, i);
+        for (int col = 0; col < cols.size(); ++col) {
+            QString text = resolveFormat(cols[col].pattern, e, i);
             row->setText(col, text);
-            row->setTextAlignment(col, m_columns[col].alignment | Qt::AlignVCenter);
+            row->setTextAlignment(col, cols[col].alignment | Qt::AlignVCenter);
         }
         m_itemToEntry[row] = i;
         m_entryToItem[i]   = row;
@@ -609,9 +609,13 @@ void PlaylistWidget::refreshRow(int entryIndex)
     QTreeWidgetItem *row = m_entryToItem[entryIndex];
     if (!row) return;
 
+    // Re-filtered on every call rather than cached: this fires once per tag
+    // update / track change, not per frame, so filtering ~10 entries isn't
+    // worth guarding against without profiling it first.
+    const QList<ColumnDef> cols = visibleColumns();
     const PlaylistEntry &e = m_entries[entryIndex];
-    for (int col = 0; col < m_columns.size(); ++col)
-        row->setText(col, resolveFormat(m_columns[col].pattern, e, entryIndex));
+    for (int col = 0; col < cols.size(); ++col)
+        row->setText(col, resolveFormat(cols[col].pattern, e, entryIndex));
 }
 
 void PlaylistWidget::saveHeaderState()
@@ -623,36 +627,40 @@ void PlaylistWidget::saveHeaderState()
 // ---------------------------------------------------------------------------
 // Column header menu
 // ---------------------------------------------------------------------------
-QList<ColumnDef> PlaylistWidget::knownColumns()
+// The one and only column list — every column that exists, shown or hidden.
+// SettingsWindow's table (Add/Remove/edit) and this default set are the only
+// two places columns get defined; there's no separate "standard" catalog.
+QList<ColumnDef> PlaylistWidget::defaultColumns()
 {
     return {
-            kPlayingColumn,
-            { "Track#",       "%track%",       Qt::AlignCenter },
-            { "Title",        "%title%",       Qt::AlignLeft   },
-            { "Artist",       "%artist%",      Qt::AlignLeft   },
-            { "Album Artist", "%albumartist%", Qt::AlignLeft   },
-            { "Album",        "%album%",       Qt::AlignLeft   },
-            { "Genre",        "%genre%",       Qt::AlignLeft   },
-            { "Year",         "%year%",        Qt::AlignCenter },
-            { "Disc#",        "%disc%",        Qt::AlignCenter },
-            { "Duration",     "%duration%",    Qt::AlignLeft   },
+            { "Playing",      "$if(%isplaying%,⏵,)", Qt::AlignCenter, true  },
+            { "Track#",       "%track%",             Qt::AlignCenter, true  },
+            { "Title",        "%title%",             Qt::AlignLeft,   true  },
+            { "Artist",       "%artist%",            Qt::AlignLeft,   true  },
+            { "Album",        "%album%",             Qt::AlignLeft,   true  },
+            { "Duration",     "%duration%",          Qt::AlignLeft,   true  },
+            { "Album Artist", "%albumartist%",       Qt::AlignLeft,   false },
+            { "Genre",        "%genre%",             Qt::AlignLeft,   false },
+            { "Year",         "%year%",              Qt::AlignCenter, false },
+            { "Disc#",        "%disc%",              Qt::AlignCenter, false },
             };
 }
 
-bool PlaylistWidget::hasColumnPattern(const QString &pattern) const
+QList<ColumnDef> PlaylistWidget::visibleColumns() const
 {
+    QList<ColumnDef> out;
     for (const ColumnDef &c : m_columns)
-        if (c.pattern == pattern) return true;
-    return false;
+        if (c.enabled) out << c;
+    return out;
 }
 
 void PlaylistWidget::buildHeaderMenu(QMenu *menu)
 {
-    for (const ColumnDef &col : knownColumns()) {
-        auto *act = menu->addAction(col.name);
+    for (int i = 0; i < m_columns.size(); ++i) {
+        auto *act = menu->addAction(m_columns[i].name);
         act->setCheckable(true);
-        act->setChecked(hasColumnPattern(col.pattern));
-        connect(act, &QAction::triggered, this, [this, col]{ toggleColumn(col); });
+        act->setChecked(m_columns[i].enabled);
+        connect(act, &QAction::triggered, this, [this, i]{ toggleColumnEnabled(i); });
     }
 
     menu->addSeparator();
@@ -660,19 +668,15 @@ void PlaylistWidget::buildHeaderMenu(QMenu *menu)
     connect(editAct, &QAction::triggered, this, &PlaylistWidget::settingsRequested);
 }
 
-void PlaylistWidget::toggleColumn(const ColumnDef &col)
+void PlaylistWidget::toggleColumnEnabled(int index)
 {
-    int idx = -1;
-    for (int i = 0; i < m_columns.size(); ++i)
-        if (m_columns[i].pattern == col.pattern) { idx = i; break; }
+    if (index < 0 || index >= m_columns.size()) return;
 
-    if (idx >= 0) {
-        if (m_columns.size() == 1) return;   // always keep at least one column visible
-        m_columns.removeAt(idx);
-    } else {
-        m_columns.append(col);
-    }
+    int enabledCount = 0;
+    for (const ColumnDef &c : m_columns) if (c.enabled) ++enabledCount;
+    if (m_columns[index].enabled && enabledCount == 1) return;   // keep at least one visible
 
+    m_columns[index].enabled = !m_columns[index].enabled;
     saveColumnsToSettings();
     rebuild();
 }
@@ -688,6 +692,7 @@ void PlaylistWidget::saveColumnsToSettings()
         s.setValue("alignment",
                    m_columns[i].alignment == Qt::AlignCenter ? "Center" :
                        m_columns[i].alignment == Qt::AlignRight  ? "Right"  : "Left");
+        s.setValue("enabled", m_columns[i].enabled);
     }
     s.endArray();
     s.setValue("playlist/isplayingColumnMigrated", true);

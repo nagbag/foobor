@@ -38,6 +38,20 @@ static const QList<QPair<QString,QString>> k_elementLabels = {
     { "spectrum",  "Spectrum bars"     },
     };
 
+// Centered checkbox for the playlist column table's "Show" cell — same
+// wrapping pattern as the Shortcuts page's "Global" checkbox cell.
+QWidget *SettingsWindow::makeColumnShowCheckbox(bool checked)
+{
+    auto *cell = new QWidget;
+    auto *hbox = new QHBoxLayout(cell);
+    hbox->setContentsMargins(0, 0, 0, 0);
+    hbox->setAlignment(Qt::AlignCenter);
+    auto *chk = new QCheckBox;
+    chk->setChecked(checked);
+    hbox->addWidget(chk);
+    return cell;
+}
+
 // ---------------------------------------------------------------------------
 // Constructor
 // ---------------------------------------------------------------------------
@@ -313,11 +327,12 @@ void SettingsWindow::buildPlaylistPage()
     auto *colGroup = new QGroupBox("Custom columns");
     auto *colVbox  = new QVBoxLayout(colGroup);
 
-    m_columnTable = new QTableWidget(0, 3);
-    m_columnTable->setHorizontalHeaderLabels({"Name", "Pattern", "Alignment"});
+    m_columnTable = new QTableWidget(0, 4);
+    m_columnTable->setHorizontalHeaderLabels({"Show", "Name", "Pattern", "Alignment"});
     m_columnTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    m_columnTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    m_columnTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    m_columnTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    m_columnTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    m_columnTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
     m_columnTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_columnTable->setAlternatingRowColors(true);
     m_columnTable->verticalHeader()->setVisible(false);
@@ -392,11 +407,12 @@ void SettingsWindow::buildPlaylistPage()
     connect(addCol, &QPushButton::clicked, this, [this]{
         int row = m_columnTable->rowCount();
         m_columnTable->insertRow(row);
-        m_columnTable->setItem(row, 0, new QTableWidgetItem("New Column"));
-        m_columnTable->setItem(row, 1, new QTableWidgetItem("%title%"));
+        m_columnTable->setCellWidget(row, 0, makeColumnShowCheckbox(true));
+        m_columnTable->setItem(row, 1, new QTableWidgetItem("New Column"));
+        m_columnTable->setItem(row, 2, new QTableWidgetItem("%title%"));
         auto *combo = new QComboBox;
         combo->addItems({"Left", "Center", "Right"});
-        m_columnTable->setCellWidget(row, 2, combo);
+        m_columnTable->setCellWidget(row, 3, combo);
     });
     connect(removeCol, &QPushButton::clicked, this, [this]{
         if (!m_columnTable->selectedItems().isEmpty())
@@ -1267,33 +1283,32 @@ void SettingsWindow::loadSettings()
     int colCount = s.beginReadArray("playlist/columns");
     if (colCount == 0) {
         s.endArray();
-        auto addDefault = [this](const QString &name, const QString &pattern, const QString &align){
+        // Same defaults PlaylistWidget seeds a fresh install with — see
+        // PlaylistWidget::defaultColumns() for the single source of truth.
+        for (const ColumnDef &cd : PlaylistWidget::defaultColumns()) {
             int row = m_columnTable->rowCount();
             m_columnTable->insertRow(row);
-            m_columnTable->setItem(row, 0, new QTableWidgetItem(name));
-            m_columnTable->setItem(row, 1, new QTableWidgetItem(pattern));
+            m_columnTable->setCellWidget(row, 0, makeColumnShowCheckbox(cd.enabled));
+            m_columnTable->setItem(row, 1, new QTableWidgetItem(cd.name));
+            m_columnTable->setItem(row, 2, new QTableWidgetItem(cd.pattern));
             auto *combo = new QComboBox;
             combo->addItems({"Left", "Center", "Right"});
-            combo->setCurrentText(align);
-            m_columnTable->setCellWidget(row, 2, combo);
-        };
-        addDefault("Playing",  "$if(%isplaying%,⏵,)", "Center");
-        addDefault("#",        "%track%",    "Center");
-        addDefault("Title",    "%title%",    "Left");
-        addDefault("Artist",   "%artist%",   "Left");
-        addDefault("Album",    "%album%",    "Left");
-        addDefault("Duration", "%duration%", "Left");
+            combo->setCurrentText(cd.alignment == Qt::AlignCenter ? "Center" :
+                                      cd.alignment == Qt::AlignRight  ? "Right"  : "Left");
+            m_columnTable->setCellWidget(row, 3, combo);
+        }
     } else {
         for (int i = 0; i < colCount; ++i) {
             s.setArrayIndex(i);
             int row = m_columnTable->rowCount();
             m_columnTable->insertRow(row);
-            m_columnTable->setItem(row, 0, new QTableWidgetItem(s.value("name").toString()));
-            m_columnTable->setItem(row, 1, new QTableWidgetItem(s.value("pattern").toString()));
+            m_columnTable->setCellWidget(row, 0, makeColumnShowCheckbox(s.value("enabled", true).toBool()));
+            m_columnTable->setItem(row, 1, new QTableWidgetItem(s.value("name").toString()));
+            m_columnTable->setItem(row, 2, new QTableWidgetItem(s.value("pattern").toString()));
             auto *combo = new QComboBox;
             combo->addItems({"Left", "Center", "Right"});
             combo->setCurrentText(s.value("alignment", "Left").toString());
-            m_columnTable->setCellWidget(row, 2, combo);
+            m_columnTable->setCellWidget(row, 3, combo);
         }
         s.endArray();
     }
@@ -1347,9 +1362,11 @@ void SettingsWindow::saveSettings()
     s.beginWriteArray("playlist/columns");
     for (int i = 0; i < m_columnTable->rowCount(); ++i) {
         s.setArrayIndex(i);
-        s.setValue("name",    m_columnTable->item(i, 0)->text());
-        s.setValue("pattern", m_columnTable->item(i, 1)->text());
-        auto *combo = qobject_cast<QComboBox*>(m_columnTable->cellWidget(i, 2));
+        auto *showChk = m_columnTable->cellWidget(i, 0)->findChild<QCheckBox*>();
+        s.setValue("enabled", showChk && showChk->isChecked());
+        s.setValue("name",    m_columnTable->item(i, 1)->text());
+        s.setValue("pattern", m_columnTable->item(i, 2)->text());
+        auto *combo = qobject_cast<QComboBox*>(m_columnTable->cellWidget(i, 3));
         s.setValue("alignment", combo ? combo->currentText() : "Left");
     }
     s.endArray();

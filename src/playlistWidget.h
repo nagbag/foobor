@@ -40,6 +40,9 @@ struct ColumnDef {
     QString name;
     QString pattern;
     Qt::Alignment alignment;
+    bool enabled = true;   // shown right now — toggled from the header menu
+        // or the Settings "Show" checkbox, same list either
+        // way. No separate "custom vs standard" concept.
 };
 
 class PlaylistWidget : public QTreeWidget
@@ -63,12 +66,17 @@ public:
 
     void setCurrentRow(int gstIndex);
 
-    // Master catalog of columns available from the header's right-click
-    // menu (see buildHeaderMenu()) — separate from m_columns, which is only
-    // "currently displayed." Identity for matching/toggling is the pattern
-    // (%token%), not the name, so a differently-named legacy column (e.g.
-    // "#" for %track%) still shows correctly checked.
-    static QList<ColumnDef> knownColumns();
+    // Default column set used to seed a fresh install (no playlist/columns
+    // key saved yet) — the only place "the standard columns" are defined.
+    // SettingsWindow's table uses this same list for its own first-run
+    // population, so the two never drift. Every column m_columns will ever
+    // hold — shown or hidden — starts from here; there's no separate
+    // "custom" list.
+    static QList<ColumnDef> defaultColumns();
+
+    // All currently-enabled columns, in display order — what rebuild()
+    // actually renders. m_columns holds every defined column, shown or not.
+    QList<ColumnDef> visibleColumns() const;
 
 signals:
     void trackDoubleClicked(const QString &filePath, int playlistRow);
@@ -121,10 +129,10 @@ private:
     void contextMenuEvent(QContextMenuEvent *event) override;
     void buildCopyMenu(QMenu &parentMenu, const QList<int> &indices);
 
-    // Header right-click menu (column checklist) — see knownColumns() above.
+    // Header right-click menu — same enabled/disabled list as the Settings
+    // dialog's column table (m_columns), just shown as a checklist.
     void buildHeaderMenu(QMenu *menu);
-    void toggleColumn(const ColumnDef &col);
-    bool hasColumnPattern(const QString &pattern) const;
+    void toggleColumnEnabled(int index);
     void saveColumnsToSettings();
 
     // Returns the track-entry index where a drop at viewport position `pos`
