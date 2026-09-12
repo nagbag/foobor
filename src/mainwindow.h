@@ -77,6 +77,7 @@ private:
 
     // Browser helpers
     void refreshBrowserData();
+    void navigateToArtist(const QString &name);   // jump to this artist's own page (band-member link click)
 
     SettingsWindow *m_settingsWindow = nullptr;
     QPixmap         m_currentArtPixmap;

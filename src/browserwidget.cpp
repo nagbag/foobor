@@ -375,3 +375,27 @@ void BrowserWidget::saveHeaderState()
     QSettings s("MusicPlayer", "musicplayer");
     s.setValue("browser/headerState", header()->saveState());
 }
+
+// ---------------------------------------------------------------------------
+void BrowserWidget::setActiveField(Field f)
+{
+    m_activeFields.clear();
+    m_activeFields << f;
+    saveState();
+    emit fieldsChanged();
+}
+
+bool BrowserWidget::selectRowByValue(const QString &value)
+{
+    for (int i = 0; i < topLevelItemCount(); ++i) {
+        QTreeWidgetItem *item = topLevelItem(i);
+        if (item->data(0, kRoleSummaryId).toInt() >= 0)
+            continue;   // skip summary rows (All / Recently Added / etc.)
+        QStringList vals = item->data(0, kRoleFieldValues).toStringList();
+        if (vals.size() == 1 && vals.first() == value) {
+            setCurrentItem(item);   // fires currentItemChanged -> selectionChanged, same as a real click
+            return true;
+        }
+    }
+    return false;
+}

@@ -381,14 +381,6 @@ void MainWindow::setupUi()
             this, &MainWindow::onBrowserFieldsChanged);
     connect(m_browserWidget, &BrowserWidget::selectionChanged,
             this, &MainWindow::onBrowserSelectionChanged);
-    m_artistInfoWidget = new ArtistInfoWidget(this);
-    m_artistInfoWidget->setVisible(false);
-
-    connect(m_artistInfoWidget, &ArtistInfoWidget::personLinkClicked,
-            this, [this](const QString &name){
-                m_artistInfoWidget->showPersonPage(name, m_db);
-            });
-
 
     m_albumModel    = new AlbumListModel(this);
     m_albumGridView = new AlbumGridView(this);
@@ -415,6 +407,14 @@ void MainWindow::setupUi()
 
     m_artistInfoWidget = new ArtistInfoWidget(this);
     m_artistInfoWidget->setVisible(false);
+
+    // Connected here — not at the removed duplicate creation above — so it
+    // binds to the widget that actually ends up in the splitter below.
+    // Connecting at the earlier duplicate silently wired this signal to an
+    // orphaned, never-shown widget, which is why clicking a band member's
+    // name has done nothing until now.
+    connect(m_artistInfoWidget, &ArtistInfoWidget::personLinkClicked,
+            this, &MainWindow::navigateToArtist);
 
     m_albumInfoSplit = new QSplitter(Qt::Vertical, this);
     m_albumInfoSplit->setChildrenCollapsible(false);
@@ -889,8 +889,13 @@ void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> f
 
     loadAlbumCovers(m_db->albumGroupsByFieldSelection(dbMap, suffixes, preferFirstRelease, defaultPriority));
 
-    // Show band info panel only when browsing by album artist
+    // Show band info panel when browsing by either Album Artist or the
+    // per-track Artist field (e.g. after navigateToArtist() jumps here via
+    // a band-member link) — whichever name comes through, if it turns out
+    // to have its own recorded band_members it gets the same page.
     QString artistName = fieldValues.value(BrowserWidget::Field::AlbumArtist);
+    if (artistName.isEmpty())
+        artistName = fieldValues.value(BrowserWidget::Field::Artist);
     if (!artistName.isEmpty()) {
         // Find the artist id
         QList<Artist> all = m_db->allArtists();
@@ -908,6 +913,23 @@ void MainWindow::onBrowserSelectionChanged(QMap<BrowserWidget::Field, QString> f
         m_artistInfoWidget->setVisible(false);
     }
 
+}
+
+// ---------------------------------------------------------------------------
+// Jumps the Browser + Album grid to a specific artist's own page — used by
+// ArtistInfoWidget::personLinkClicked (clicking a band member's name).
+// Switches the browser to the per-track Artist field and selects the
+// matching row, firing the same selectionChanged path a real click would,
+// so the album grid and info-panel visibility follow normally. Falls back
+// to the old read-only bio/credits view if this person has no
+// track_artists links yet — better than a dead click.
+void MainWindow::navigateToArtist(const QString &name)
+{
+    m_browserWidget->setActiveField(BrowserWidget::Field::Artist);
+    if (!m_browserWidget->selectRowByValue(name)) {
+        m_artistInfoWidget->showPersonPage(name, m_db);
+        m_artistInfoWidget->setVisible(true);
+    }
 }
 
 // ---------------------------------------------------------------------------

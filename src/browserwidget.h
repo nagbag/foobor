@@ -46,6 +46,21 @@ public:
     void saveState();
     void restoreState();
 
+    // Switches browsing to a single field (replacing whatever was active)
+    // and requests a re-query — used for programmatic navigation (e.g. a
+    // band-member link jumping to that artist's own page). fieldsChanged
+    // is a direct-connection signal, so by the time this call returns,
+    // MainWindow has already re-queried and called populate() with fresh
+    // rows for the new field.
+    void setActiveField(Field f);
+
+    // Selects the row whose sole active-field value exactly matches
+    // `value` (case-sensitive, matching Database's own lookups) — call
+    // after setActiveField() so the right rows exist to search. Returns
+    // false, selecting nothing, if no row matches (e.g. this artist has no
+    // track_artists links yet).
+    bool selectRowByValue(const QString &value);
+
     // Current active fields in display order.
     QList<Field> activeFields() const { return m_activeFields; }
 
