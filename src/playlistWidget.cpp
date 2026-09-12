@@ -435,6 +435,13 @@ void PlaylistWidget::rebuild()
     if (!state.isEmpty())
         header()->restoreState(state);
 
+    // restoreState() above re-applies whatever stretchLastSection value was
+    // baked into the saved blob — true, from every session before this
+    // feature existed. Re-assert false every rebuild(), not just once in
+    // the constructor, or old saved header state silently undoes this on
+    // the very first rebuild() after startup.
+    header()->setStretchLastSection(false);
+
     header()->setSectionsMovable(true);
 
     if (m_entries.isEmpty()) { setUpdatesEnabled(true); return; }
