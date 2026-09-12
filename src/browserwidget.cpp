@@ -117,8 +117,12 @@ void BrowserWidget::populate(const QList<QStringList> &rows)
 // ---------------------------------------------------------------------------
 void BrowserWidget::buildMenu(QMenu *menu)
 {
+    // Only Album Artist is exposed for now. Artist/Genre/Year/Folder are
+    // fully implemented below (toggleField(), fieldLabel(), persistence,
+    // etc. are untouched) — just add them back to this list when ready.
     const QList<Field> allFields = {
-        Field::AlbumArtist, Field::Artist, Field::Genre, Field::Year, Field::Folder
+        Field::AlbumArtist
+        // Field::Artist, Field::Genre, Field::Year, Field::Folder
     };
 
     // ── Columns submenu ───────────────────────────────────────────────────
@@ -131,18 +135,22 @@ void BrowserWidget::buildMenu(QMenu *menu)
         connect(act, &QAction::triggered, this, [this, f]{ toggleField(f); });
     }
 
-    colMenu->addSeparator();
+    // "Multiple Columns" only means something once a second field exists to
+    // combine with — hidden alongside the rest of allFields above, not deleted.
+    if (allFields.size() > 1) {
+        colMenu->addSeparator();
 
-    // "Multiple Columns" toggle.
-    // Greyed out (can't turn off) when 3+ fields are active.
-    auto *multiAct = colMenu->addAction("Multiple Columns");
-    multiAct->setCheckable(true);
-    multiAct->setChecked(m_multiColumn);
-    if (m_activeFields.size() >= 3)
-        multiAct->setEnabled(false);   // can't disable once 3 columns exist
-    connect(multiAct, &QAction::triggered, this, [this](bool checked){
-        setMultiColumn(checked);
-    });
+        // "Multiple Columns" toggle.
+        // Greyed out (can't turn off) when 3+ fields are active.
+        auto *multiAct = colMenu->addAction("Multiple Columns");
+        multiAct->setCheckable(true);
+        multiAct->setChecked(m_multiColumn);
+        if (m_activeFields.size() >= 3)
+            multiAct->setEnabled(false);   // can't disable once 3 columns exist
+        connect(multiAct, &QAction::triggered, this, [this](bool checked){
+            setMultiColumn(checked);
+        });
+    }
 
     // ── Display submenu ───────────────────────────────────────────────────
     QMenu *displayMenu = menu->addMenu("Display");

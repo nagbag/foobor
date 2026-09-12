@@ -29,6 +29,11 @@ static const char *kAlbumMime = "application/x-albumid";
 static const char *kAlbumsMime = "application/x-albumids";
 static const char *kInternalMime = "application/x-playlist-rows";
 
+// The "Playing" indicator column — shared between applySettings()'s default
+// column list, its one-time migration for older configs, and the new
+// header-menu catalog (knownColumns()) below.
+static const ColumnDef kPlayingColumn = { "Playing", "$if(%isplaying%,⏵,)", Qt::AlignCenter };
+
 // ---------------------------------------------------------------------------
 // PlaylistEntry serialization — used to persist the playlist across restarts
 // (see MainWindow::saveLayout / restorePlaylistState). QHash<QString,QString>
@@ -67,6 +72,16 @@ PlaylistWidget::PlaylistWidget(QWidget *parent)
     setDragEnabled(true);
     setDragDropMode(QAbstractItemView::DragDrop);
     setDropIndicatorShown(false); // we draw our own
+
+    // Right-click on the column header → foobar2000-style checklist of
+    // known columns, mirroring BrowserWidget's header menu pattern.
+    header()->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(header(), &QHeaderView::customContextMenuRequested,
+            this, [this](const QPoint &pos){
+                QMenu menu(this);
+                buildHeaderMenu(&menu);
+                menu.exec(header()->mapToGlobal(pos));
+            });
 
     connect(this, &QTreeWidget::itemDoubleClicked,
             this, [this](QTreeWidgetItem *item, int /*col*/) {
@@ -125,8 +140,6 @@ void PlaylistWidget::applySettings()
     }
     s.endArray();
 
-    static const ColumnDef kPlayingColumn = { "Playing", "$if(%isplaying%,⏵,)", Qt::AlignCenter };
-
     m_columns.clear();
     int colCount = s.beginReadArray("playlist/columns");
     if (colCount == 0) {
@@ -162,17 +175,7 @@ void PlaylistWidget::applySettings()
         // removing it later via Settings sticks instead of reappearing.
         if (!s.value("playlist/isplayingColumnMigrated", false).toBool()) {
             m_columns.prepend(kPlayingColumn);
-            s.beginWriteArray("playlist/columns");
-            for (int i = 0; i < m_columns.size(); ++i) {
-                s.setArrayIndex(i);
-                s.setValue("name",    m_columns[i].name);
-                s.setValue("pattern", m_columns[i].pattern);
-                s.setValue("alignment",
-                           m_columns[i].alignment == Qt::AlignCenter ? "Center" :
-                               m_columns[i].alignment == Qt::AlignRight  ? "Right"  : "Left");
-            }
-            s.endArray();
-            s.setValue("playlist/isplayingColumnMigrated", true);
+            saveColumnsToSettings();
         }
     }
 
@@ -615,6 +618,79 @@ void PlaylistWidget::saveHeaderState()
 {
     QSettings s("MusicPlayer", "musicplayer");
     s.setValue("playlist/headerState", header()->saveState());
+}
+
+// ---------------------------------------------------------------------------
+// Column header menu
+// ---------------------------------------------------------------------------
+QList<ColumnDef> PlaylistWidget::knownColumns()
+{
+    return {
+            kPlayingColumn,
+            { "Track#",       "%track%",       Qt::AlignCenter },
+            { "Title",        "%title%",       Qt::AlignLeft   },
+            { "Artist",       "%artist%",      Qt::AlignLeft   },
+            { "Album Artist", "%albumartist%", Qt::AlignLeft   },
+            { "Album",        "%album%",       Qt::AlignLeft   },
+            { "Genre",        "%genre%",       Qt::AlignLeft   },
+            { "Year",         "%year%",        Qt::AlignCenter },
+            { "Disc#",        "%disc%",        Qt::AlignCenter },
+            { "Duration",     "%duration%",    Qt::AlignLeft   },
+            };
+}
+
+bool PlaylistWidget::hasColumnPattern(const QString &pattern) const
+{
+    for (const ColumnDef &c : m_columns)
+        if (c.pattern == pattern) return true;
+    return false;
+}
+
+void PlaylistWidget::buildHeaderMenu(QMenu *menu)
+{
+    for (const ColumnDef &col : knownColumns()) {
+        auto *act = menu->addAction(col.name);
+        act->setCheckable(true);
+        act->setChecked(hasColumnPattern(col.pattern));
+        connect(act, &QAction::triggered, this, [this, col]{ toggleColumn(col); });
+    }
+
+    menu->addSeparator();
+    QAction *editAct = menu->addAction("Columns…");
+    connect(editAct, &QAction::triggered, this, &PlaylistWidget::settingsRequested);
+}
+
+void PlaylistWidget::toggleColumn(const ColumnDef &col)
+{
+    int idx = -1;
+    for (int i = 0; i < m_columns.size(); ++i)
+        if (m_columns[i].pattern == col.pattern) { idx = i; break; }
+
+    if (idx >= 0) {
+        if (m_columns.size() == 1) return;   // always keep at least one column visible
+        m_columns.removeAt(idx);
+    } else {
+        m_columns.append(col);
+    }
+
+    saveColumnsToSettings();
+    rebuild();
+}
+
+void PlaylistWidget::saveColumnsToSettings()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    s.beginWriteArray("playlist/columns");
+    for (int i = 0; i < m_columns.size(); ++i) {
+        s.setArrayIndex(i);
+        s.setValue("name",    m_columns[i].name);
+        s.setValue("pattern", m_columns[i].pattern);
+        s.setValue("alignment",
+                   m_columns[i].alignment == Qt::AlignCenter ? "Center" :
+                       m_columns[i].alignment == Qt::AlignRight  ? "Right"  : "Left");
+    }
+    s.endArray();
+    s.setValue("playlist/isplayingColumnMigrated", true);
 }
 
 // ---------------------------------------------------------------------------

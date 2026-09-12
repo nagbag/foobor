@@ -63,6 +63,13 @@ public:
 
     void setCurrentRow(int gstIndex);
 
+    // Master catalog of columns available from the header's right-click
+    // menu (see buildHeaderMenu()) — separate from m_columns, which is only
+    // "currently displayed." Identity for matching/toggling is the pattern
+    // (%token%), not the name, so a differently-named legacy column (e.g.
+    // "#" for %track%) still shows correctly checked.
+    static QList<ColumnDef> knownColumns();
+
 signals:
     void trackDoubleClicked(const QString &filePath, int playlistRow);
     void settingsRequested();
@@ -113,6 +120,12 @@ private:
     QString resolveFormat(const QString &fmt, const PlaylistEntry &e, int entryIndex = -1) const;
     void contextMenuEvent(QContextMenuEvent *event) override;
     void buildCopyMenu(QMenu &parentMenu, const QList<int> &indices);
+
+    // Header right-click menu (column checklist) — see knownColumns() above.
+    void buildHeaderMenu(QMenu *menu);
+    void toggleColumn(const ColumnDef &col);
+    bool hasColumnPattern(const QString &pattern) const;
+    void saveColumnsToSettings();
 
     // Returns the track-entry index where a drop at viewport position `pos`
     // should insert. 0 = before first track, m_entries.size() = after last.
