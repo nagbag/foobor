@@ -18,6 +18,7 @@
 #include "albumgridview.h"
 #include "artistinfowidget.h"
 #include "globalshortcutmanager.h"
+#include "lastfmscrobbler.h"
 
 #include <QMainWindow>
 #include <QListWidget>
@@ -93,6 +94,8 @@ private:
     TagLoader *m_tagLoader  = nullptr;
     QThread     *m_coverThread  = nullptr;
     CoverLoader *m_coverLoader  = nullptr;
+
+    LastfmScrobbler *m_lastfm = nullptr;
 
     QThread       *m_lyricsThread   = nullptr;
     LyricsLoader  *m_lyricsLoader   = nullptr;

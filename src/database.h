@@ -160,6 +160,19 @@ public:
 
     QList<FeaturedCredit> featuredCreditsForPerson(const QString &personName);
 
+
+    struct QueuedScrobble {
+        int id = -1;
+        QString artist;
+        QString track;
+        QString album;
+        QString albumArtist;
+        qint64  timestamp = 0;   // unix seconds, when the track started
+    };
+    void enqueueScrobble(const QueuedScrobble &s);
+    QList<QueuedScrobble> pendingScrobbles();
+    void removeQueuedScrobble(int id);
+
     // Multi-artist tagging: splits a track's Artist tag (by the separator
     // configured in Settings → Library) into individual artist names, each
     // upserted into the artists table and linked via track_artists. Called

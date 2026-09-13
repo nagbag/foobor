@@ -6,7 +6,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(Qt5 REQUIRED COMPONENTS Core Widgets Sql OpenGL Concurrent)
+find_package(Qt5 REQUIRED COMPONENTS Core Widgets Sql OpenGL Concurrent Network)
 find_package(PkgConfig REQUIRED)
 find_package(Qt5 COMPONENTS X11Extras REQUIRED)
 pkg_check_modules(TAGLIB   REQUIRED taglib)
@@ -45,6 +45,8 @@ add_executable(musicplayer
     src/icons.qrc
     src/tagEditorDialog.cpp src/tagEditorDialog.h
     src/tagValueEditDialog.cpp src/tagValueEditDialog.h
+    src/lastfmscrobbler.cpp src/lastfmscrobbler.h
+    src/lastfmscrobbler.cpp src/lastfmscrobbler.h
 )
 
 target_include_directories(musicplayer PRIVATE
@@ -63,6 +65,7 @@ target_link_libraries(musicplayer PRIVATE
     Qt5::OpenGL
     Qt5::Concurrent
     Qt5::X11Extras
+    Qt5::Network
     ${TAGLIB_LIBRARIES}
     ${GST_LIBRARIES}
     ${GST_APP_LIBRARIES}

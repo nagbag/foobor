@@ -128,6 +128,9 @@ MainWindow::MainWindow(QWidget *parent)
     m_gst = new GstPlayer(this);
     m_gst->setVolume(70);
 
+    m_lastfm = new LastfmScrobbler(m_db, this);   // parented — Qt cleans it up, no manual thread/delete needed
+    m_lastfm->loadSettings();
+
     m_spectrumAnalyzer = new SpectrumAnalyzer(this);
 
     connect(m_scanner, &Scanner::scanFinished,  this, &MainWindow::onScanFinished);
@@ -139,6 +142,7 @@ MainWindow::MainWindow(QWidget *parent)
             [this](bool playing){
                 m_bgWidget->setPlaying(playing);
                 updatePlaybackStateLabel(playing);
+                if (m_lastfm) playing ? m_lastfm->playbackResumed() : m_lastfm->playbackPaused();
             });
 
     setupUi();  // m_playlistView created here
@@ -570,6 +574,7 @@ connect(m_playlistView, &PlaylistWidget::settingsRequested, this, [this]{
     m_settingsWindow = new SettingsWindow(this);
     m_settingsWindow->setSpectrumWidget(m_spectrumWidget2);
     m_settingsWindow->setGstPlayer(m_gst);
+    m_settingsWindow->setLastfmScrobbler(m_lastfm);
     m_settingsWindow->setAttribute(Qt::WA_DeleteOnClose, false);
 
     applyPerformanceSettings();
@@ -708,7 +713,7 @@ void MainWindow::setupMenuBar()
     QMenu *editMenu = menuBar()->addMenu("&Edit");
     QAction *settingsAct = editMenu->addAction("Settings…");
     connect(settingsAct, &QAction::triggered, this, [this]{
-        m_settingsWindow->openPage(SettingsWindow::PageLibrary);
+        m_settingsWindow->openLastPage();
     });
 
     // ── View ────────────────────────────────────────────────────────────────
@@ -988,6 +993,7 @@ void MainWindow::onTrackChanged(int index)
 
     const PlaylistEntry *e = m_playlistView->entryForItem(m_playlistView->currentItem());
     if (e) {
+        if (m_lastfm) m_lastfm->trackStarted(*e);
         updateNowPlayingFormatLabel(e->filePath);
 
         if (!e->artPath.isEmpty()) {

@@ -10,6 +10,7 @@
 #include "UVLADIE3JM/moc_coverloader.cpp"
 #include "UVLADIE3JM/moc_doubleClick.cpp"
 #include "UVLADIE3JM/moc_globalshortcutmanager.cpp"
+#include "UVLADIE3JM/moc_lastfmscrobbler.cpp"
 #include "UVLADIE3JM/moc_lyricsloader.cpp"
 #include "UVLADIE3JM/moc_lyricswidget.cpp"
 #include "UVLADIE3JM/moc_mainwindow.cpp"

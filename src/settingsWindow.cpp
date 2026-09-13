@@ -12,6 +12,7 @@
 #include <QStandardPaths>
 #include <QMessageBox>
 #include <QKeySequenceEdit>
+#include "lastfmscrobbler.h"
 
 // ---------------------------------------------------------------------------
 // Static data
@@ -135,8 +136,11 @@ SettingsWindow::SettingsWindow(QWidget *parent)
             [this](QTreeWidgetItem *current, QTreeWidgetItem *) {
                 if (!current) return;
                 int page = current->data(0, Qt::UserRole).toInt();
-                if (page >= 0)   // ignore the "Visualisations" header itself
+                if (page >= 0) {
                     m_stack->setCurrentIndex(page);
+                    QSettings s("MusicPlayer", "musicplayer");
+                    s.setValue("settingsWindow/lastPage", page);
+                }
             });
     m_categoryList->setCurrentItem(m_categoryList->topLevelItem(0));   // General
 
@@ -224,6 +228,19 @@ void SettingsWindow::saveAllSettings()
     s.setValue("replaygain/preampWithoutRG", m_rgPreampWithoutRG->value() / 10.0);
     emit replayGainSettingsChanged();
 
+    // Last.fm — no dedicated signal, LastfmScrobbler just re-reads QSettings
+    s.setValue("lastfm/enabled", m_lastfmEnabledCheck->isChecked());
+    s.setValue("lastfm/nowPlaying", m_lastfmNowPlayingCheck->isChecked());
+    s.setValue("lastfm/artistFormat", m_lastfmArtistFormat->text());
+    s.setValue("lastfm/albumArtistFormat", m_lastfmAlbumArtistFormat->text());
+    s.setValue("lastfm/albumFormat", m_lastfmAlbumFormat->text());
+    s.setValue("lastfm/titleFormat", m_lastfmTitleFormat->text());
+    s.setValue("lastfm/mbidFormat", m_lastfmMbidFormat->text());
+    s.setValue("lastfm/skipFormat", m_lastfmSkipFormat->text());
+    s.setValue("lastfm/apiKey", m_lastfmApiKeyEdit->text());
+    s.setValue("lastfm/apiSecret", m_lastfmApiSecretEdit->text());
+    if (m_lastfmScrobbler) m_lastfmScrobbler->loadSettings();
+
     // Library — status bar
     s.setValue("statusbar/visible", m_showStatusBarCheck->isChecked());
     emit statusBarSettingsChanged();
@@ -272,6 +289,15 @@ void SettingsWindow::openPage(Page page)
     show();
     raise();
     activateWindow();
+}
+
+void SettingsWindow::openLastPage()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    int saved = s.value("settingsWindow/lastPage", static_cast<int>(PageGeneral)).toInt();
+    if (saved < 0 || saved > static_cast<int>(PageArtistList))
+        saved = static_cast<int>(PageGeneral);   // corrupted/missing value — fall back to first-run default
+    openPage(static_cast<Page>(saved));
 }
 
 // Re-reads the two animation toggles from QSettings so the checkboxes are
@@ -933,6 +959,81 @@ void SettingsWindow::buildPlaybackPage()
     m_rgPreampWithoutRG->setValue(qRound(rgs.value("replaygain/preampWithoutRG", 0.0).toDouble() * 10.0));
 
     vbox->addWidget(rgGroup);
+
+    auto *lastfmGroup = new QGroupBox("Last.fm Scrobbling");
+    auto *lastfmVbox  = new QVBoxLayout(lastfmGroup);
+
+    m_lastfmKeysContainer = new QWidget;
+    auto *lastfmKeysVbox = new QVBoxLayout(m_lastfmKeysContainer);
+    lastfmKeysVbox->setContentsMargins(0, 0, 0, 0);
+
+    auto *lastfmKeysForm = new QFormLayout;
+    m_lastfmApiKeyEdit    = new QLineEdit;
+    m_lastfmApiSecretEdit = new QLineEdit;
+    m_lastfmApiSecretEdit->setEchoMode(QLineEdit::Password);
+    lastfmKeysForm->addRow("API Key:", m_lastfmApiKeyEdit);
+    lastfmKeysForm->addRow("Shared Secret:", m_lastfmApiSecretEdit);
+    lastfmKeysVbox->addLayout(lastfmKeysForm);
+
+    auto *keysHint = new QLabel(
+        "Register a free app at last.fm/api/account/create to get these. "
+        "Stored only in your local config file — never in the repo.");
+    keysHint->setWordWrap(true);
+    keysHint->setStyleSheet("color: #888; font-size: 11px;");
+    lastfmKeysVbox->addWidget(keysHint);
+
+    lastfmVbox->addWidget(m_lastfmKeysContainer);
+
+    auto *authRow = new QHBoxLayout;
+    m_lastfmAuthStatusLabel = new QLabel("Not connected");
+    m_lastfmAuthStatusLabel->setStyleSheet("color: #aaa;");
+    m_lastfmAuthBtn    = new QPushButton("Request authorization");
+    m_lastfmConfirmBtn = new QPushButton("I've authorized — get session");
+    m_lastfmConfirmBtn->setEnabled(false);
+    authRow->addWidget(m_lastfmAuthStatusLabel, 1);
+    authRow->addWidget(m_lastfmAuthBtn);
+    authRow->addWidget(m_lastfmConfirmBtn);
+    m_lastfmSignOutBtn = new QPushButton("Sign out");
+    m_lastfmSignOutBtn->setEnabled(false);   // set correctly once setLastfmScrobbler() knows real state
+    authRow->addWidget(m_lastfmSignOutBtn);
+    lastfmVbox->addLayout(authRow);
+
+    m_lastfmEnabledCheck    = new QCheckBox("Enable scrobbling");
+    m_lastfmNowPlayingCheck = new QCheckBox("Send Now Playing notifications");
+    lastfmVbox->addWidget(m_lastfmEnabledCheck);
+    lastfmVbox->addWidget(m_lastfmNowPlayingCheck);
+
+    auto *lastfmFieldsForm = new QFormLayout;
+    m_lastfmArtistFormat      = new QLineEdit;
+    m_lastfmAlbumArtistFormat = new QLineEdit;
+    m_lastfmAlbumFormat       = new QLineEdit;
+    m_lastfmTitleFormat       = new QLineEdit;
+    m_lastfmMbidFormat        = new QLineEdit;
+    lastfmFieldsForm->addRow("Artist:",       m_lastfmArtistFormat);
+    lastfmFieldsForm->addRow("Album Artist:", m_lastfmAlbumArtistFormat);
+    lastfmFieldsForm->addRow("Album:",        m_lastfmAlbumFormat);
+    lastfmFieldsForm->addRow("Title:",        m_lastfmTitleFormat);
+    lastfmFieldsForm->addRow("MusicBrainz:",  m_lastfmMbidFormat);
+    lastfmVbox->addLayout(lastfmFieldsForm);
+
+    lastfmVbox->addWidget(new QLabel("Skip submission when this evaluates non-empty:"));
+    m_lastfmSkipFormat = new QLineEdit;
+    lastfmVbox->addWidget(m_lastfmSkipFormat);
+
+    QSettings lfs("MusicPlayer", "musicplayer");
+    m_lastfmEnabledCheck->setChecked(lfs.value("lastfm/enabled", false).toBool());
+    m_lastfmNowPlayingCheck->setChecked(lfs.value("lastfm/nowPlaying", true).toBool());
+    m_lastfmArtistFormat->setText(lfs.value("lastfm/artistFormat", "%artist%").toString());
+    m_lastfmAlbumArtistFormat->setText(lfs.value("lastfm/albumArtistFormat", "%albumartist%").toString());
+    m_lastfmAlbumFormat->setText(lfs.value("lastfm/albumFormat", "%album%").toString());
+    m_lastfmTitleFormat->setText(lfs.value("lastfm/titleFormat", "%title%").toString());
+    m_lastfmMbidFormat->setText(lfs.value("lastfm/mbidFormat", "%musicbrainz_trackid%").toString());
+    m_lastfmSkipFormat->setText(lfs.value("lastfm/skipFormat", "").toString());
+    m_lastfmApiKeyEdit->setText(lfs.value("lastfm/apiKey", "").toString());
+    m_lastfmApiSecretEdit->setText(lfs.value("lastfm/apiSecret", "").toString());
+
+    vbox->addWidget(lastfmGroup);
+
     vbox->addStretch();
 
     auto *scrollArea = new QScrollArea;
@@ -1442,6 +1543,49 @@ void SettingsWindow::saveColourSettings()
 void SettingsWindow::setGstPlayer(GstPlayer *p)
 {
     m_gstPlayer = p;
+}
+
+void SettingsWindow::setLastfmScrobbler(LastfmScrobbler *l)
+{
+    m_lastfmScrobbler = l;
+    if (!m_lastfmScrobbler) return;
+
+    connect(m_lastfmAuthBtn, &QPushButton::clicked, this, [this]{
+        QSettings s("MusicPlayer", "musicplayer");
+        s.setValue("lastfm/apiKey", m_lastfmApiKeyEdit->text());
+        s.setValue("lastfm/apiSecret", m_lastfmApiSecretEdit->text());
+
+        m_lastfmScrobbler->setCredentials(m_lastfmApiKeyEdit->text(), m_lastfmApiSecretEdit->text());
+        m_lastfmScrobbler->requestAuthorization();
+        m_lastfmConfirmBtn->setEnabled(true);
+    });
+    connect(m_lastfmConfirmBtn, &QPushButton::clicked, this, [this]{
+        m_lastfmScrobbler->confirmAuthorization();
+    });
+    connect(m_lastfmSignOutBtn, &QPushButton::clicked, this, [this]{
+        m_lastfmScrobbler->signOut();
+    });
+    connect(m_lastfmScrobbler, &LastfmScrobbler::authenticationSucceeded, this, [this](const QString &user){
+        m_lastfmAuthStatusLabel->setText("Connected as " + user);
+        m_lastfmConfirmBtn->setEnabled(false);
+        m_lastfmSignOutBtn->setEnabled(true);
+        m_lastfmKeysContainer->setVisible(false);
+    });
+    connect(m_lastfmScrobbler, &LastfmScrobbler::authenticationFailed, this, [this](const QString &err){
+        QMessageBox::warning(this, "Last.fm authorization failed", err);
+    });
+    connect(m_lastfmScrobbler, &LastfmScrobbler::signedOut, this, [this]{
+        m_lastfmAuthStatusLabel->setText("Not connected");
+        m_lastfmSignOutBtn->setEnabled(false);
+        m_lastfmConfirmBtn->setEnabled(false);
+        m_lastfmKeysContainer->setVisible(true);
+    });
+
+    if (m_lastfmScrobbler->isAuthenticated()) {
+        m_lastfmAuthStatusLabel->setText("Connected as " + m_lastfmScrobbler->authenticatedUser());
+        m_lastfmSignOutBtn->setEnabled(true);
+        m_lastfmKeysContainer->setVisible(false);
+    }
 }
 
 void SettingsWindow::setScanStatus(const QString &msg)

@@ -152,6 +152,17 @@ void Database::createTables()
     )
 )");
 
+    q.exec(R"(
+    CREATE TABLE IF NOT EXISTS lastfm_scrobble_queue (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        artist       TEXT NOT NULL,
+        track        TEXT NOT NULL,
+        album        TEXT,
+        album_artist TEXT,
+        timestamp    INTEGER NOT NULL
+    )
+)");
+
     // Multi-artist tagging: a track's Artist tag can name more than one
     // artist (split at scan time on the Settings → Library separator).
     // Many-to-many so "A; B" links the track to both A and B without
@@ -863,6 +874,45 @@ void Database::upsertFeaturedArtists(int trackId, const QStringList &names)
         ins.addBindValue(name);
         ins.exec();
     }
+}
+
+void Database::enqueueScrobble(const QueuedScrobble &s)
+{
+    QSqlQuery q(m_db);
+    q.prepare("INSERT INTO lastfm_scrobble_queue (artist, track, album, album_artist, timestamp) "
+              "VALUES (?, ?, ?, ?, ?)");
+    q.addBindValue(s.artist);
+    q.addBindValue(s.track);
+    q.addBindValue(s.album);
+    q.addBindValue(s.albumArtist);
+    q.addBindValue(s.timestamp);
+    q.exec();
+}
+
+QList<Database::QueuedScrobble> Database::pendingScrobbles()
+{
+    QList<QueuedScrobble> list;
+    QSqlQuery q("SELECT id, artist, track, album, album_artist, timestamp "
+                "FROM lastfm_scrobble_queue ORDER BY timestamp", m_db);
+    while (q.next()) {
+        QueuedScrobble s;
+        s.id          = q.value(0).toInt();
+        s.artist      = q.value(1).toString();
+        s.track       = q.value(2).toString();
+        s.album       = q.value(3).toString();
+        s.albumArtist = q.value(4).toString();
+        s.timestamp   = q.value(5).toLongLong();
+        list << s;
+    }
+    return list;
+}
+
+void Database::removeQueuedScrobble(int id)
+{
+    QSqlQuery q(m_db);
+    q.prepare("DELETE FROM lastfm_scrobble_queue WHERE id = ?");
+    q.addBindValue(id);
+    q.exec();
 }
 
 // ---------------------------------------------------------------------------

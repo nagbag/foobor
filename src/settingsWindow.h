@@ -21,6 +21,7 @@
 
 class SpectrumWidget;
 class GstPlayer;
+class LastfmScrobbler;
 
 class SettingsWindow : public QDialog
 {
@@ -33,9 +34,12 @@ public:
     explicit SettingsWindow(QWidget *parent = nullptr);
 
     void openPage(Page page);
+    void openLastPage();
     void updateSwatches(const QHash<QString, QColor> &swatches);
     void setSpectrumWidget(SpectrumWidget *sw);   // call once from MainWindow
     void setGstPlayer(GstPlayer *p);
+
+    void setLastfmScrobbler(LastfmScrobbler *l);
 
     static QHash<QString, QString> loadThemeMap();
 
@@ -153,6 +157,23 @@ private:
     SpectrumWidget *m_spectrumWidget = nullptr;
     QDoubleSpinBox *m_spAmplitudeScale = nullptr;
     GstPlayer      *m_gstPlayer      = nullptr;
+
+    LastfmScrobbler *m_lastfmScrobbler = nullptr;
+    QLabel      *m_lastfmAuthStatusLabel     = nullptr;
+    QPushButton *m_lastfmAuthBtn             = nullptr;
+    QPushButton *m_lastfmConfirmBtn          = nullptr;
+    QPushButton *m_lastfmSignOutBtn          = nullptr;
+    QWidget *m_lastfmKeysContainer           = nullptr;
+    QCheckBox   *m_lastfmEnabledCheck        = nullptr;
+    QCheckBox   *m_lastfmNowPlayingCheck     = nullptr;
+    QLineEdit   *m_lastfmArtistFormat        = nullptr;
+    QLineEdit   *m_lastfmAlbumArtistFormat   = nullptr;
+    QLineEdit   *m_lastfmAlbumFormat         = nullptr;
+    QLineEdit   *m_lastfmTitleFormat         = nullptr;
+    QLineEdit   *m_lastfmMbidFormat          = nullptr;
+    QLineEdit   *m_lastfmSkipFormat          = nullptr;
+    QLineEdit *m_lastfmApiKeyEdit    = nullptr;
+    QLineEdit *m_lastfmApiSecretEdit = nullptr;
 
     QLabel *m_libraryScanStatusLabel = nullptr;
 
