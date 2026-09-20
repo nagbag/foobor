@@ -69,7 +69,7 @@ A foobar2000-like music player for Linux.
 	* [ ] When clicking on an album to see it while currently in a playlist, make a copy of current playlist, allow restoration of that playlist
 * [ ] Browser
 	* [x] Make single-clicking an album replacing a playlist a toggle-able setting
-	- [ ] Browser is weird (views other than albumartist don't always work)
+	* [x] Browser is weird (views other than albumartist don't always work)
 	* [x] Before album art is loaded, the selection is displayed with a white border, keep that border once albums are loaded and use it to represent select in album browser
 	* [x] Currently, the settings to have a default verison of an album is for all types (Remastered, Deuluxe) - shoud make it so that there can be rules (if Remastered, that is default, if deluxe, original verison is default)
 	- [ ] Browser scrolls to fast
@@ -98,7 +98,7 @@ A foobar2000-like music player for Linux.
 * [ ] Optional delay to audio for spectrum syncing? (Would present itself in settings as "spectrum lead: 10ms")
 - [ ] Settings should be accessible from representative panels (like playlist)
 - [ ] Albums context menu where user can select (Studio Albums, EPs, Singles, Demos)
-- [ ] last.fm integration
+* [x] last.fm integration
 - [ ] Configurable output device
 - [ ] Playlist support (removing album grouping?)
 - [ ] Wiki links for artists or bands?
@@ -108,10 +108,10 @@ A foobar2000-like music player for Linux.
 	- [ ] two-column layout with genre and style
 - [ ] Playlist sortable columns
 * [x] Database BANDMEMBERS support
-* [ ] Clickable links from the "albumartistinfo" pane
+* [x] Clickable links from the "albumartistinfo" pane
 
 ### Long-Term
-- [ ] Be able to view and change tags in-app
+* [x] Be able to view and change tags in-app
 - [ ] Support playlists, composers, artists, genres, etc.. where album artists currently is
 - [ ] More customisable UI (like foobar2000)
 - [ ] Lyric lookup using online services

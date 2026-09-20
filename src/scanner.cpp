@@ -137,11 +137,9 @@ static QString saveArtToCache(const QByteArray &data, const QString &albumArtist
     QString hash = QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Md5).toHex();
     QString path = cacheDir + "/" + hash + ".jpg";
 
-    if (!QFile::exists(path)) {
-        QFile f(path);
-        if (f.open(QIODevice::WriteOnly))
-            f.write(data);
-    }
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly))
+        f.write(data);
 
     return path;
 }
