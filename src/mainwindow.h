@@ -76,6 +76,11 @@ private:
 
     QList<PlaylistEntry> albumEntries(int albumId);
 
+    // Builds a PlaylistEntry straight from a file's tags (no DB) — used for
+    // files dragged in from outside the app. Mirrors Scanner::processFile's
+    // fallbacks so a dropped file looks the same as a library one.
+    PlaylistEntry entryFromFile(const QString &filePath);
+
     // Browser helpers
     void refreshBrowserData();
     void navigateToArtist(const QString &name);   // jump to this artist's own page (band-member link click)

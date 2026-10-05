@@ -13,6 +13,8 @@
 #include <taglib/audioproperties.h>
 #include <taglib/flacfile.h>
 #include <taglib/mp4file.h>
+#include <taglib/tpropertymap.h>
+#include <taglib/tstring.h>
 
 
 #include <QVBoxLayout>
@@ -532,6 +534,16 @@ connect(m_playlistView, &PlaylistWidget::settingsRequested, this, [this]{
         m_settingsWindow->openPage(SettingsWindow::PagePlaylist);
     });
 
+    connect(m_playlistView, &PlaylistWidget::filesDroppedAt,
+            this, [this](QStringList filePaths, int atTrackIndex) {
+                QList<PlaylistEntry> entries;
+                for (const QString &p : filePaths)
+                    entries << entryFromFile(p);
+                m_playlistView->insertEntries(entries, atTrackIndex);
+                m_gst->setPlaylist(m_playlistView->filePaths());
+                startTagLoading();
+            });
+
     connect(m_playlistView, &PlaylistWidget::editTagsRequested, this, [this](const QStringList &filePaths){
         auto *dlg = new TagEditorDialog(filePaths, this);
         if (!dlg->isValid()) { dlg->deleteLater(); return; }
@@ -836,6 +848,84 @@ QList<PlaylistEntry> MainWindow::albumEntries(int albumId)
         entries << e;
     }
     return entries;
+}
+
+
+// ---------------------------------------------------------------------------
+PlaylistEntry MainWindow::entryFromFile(const QString &filePath)
+{
+    PlaylistEntry e;
+    e.filePath = filePath;
+
+    const QString baseName = QFileInfo(filePath).baseName();
+
+    TagLib::FileRef ref(filePath.toUtf8().constData());
+    if (ref.isNull() || !ref.tag() || !ref.file()) {
+        // Unreadable tags: still queue it (GStreamer may play it fine).
+        e.title  = baseName;
+        e.artist = "Unknown Artist";
+        e.album  = "Unknown Album";
+        return e;
+    }
+
+    auto toQ = [](const TagLib::String &s) {
+        return QString::fromStdString(s.to8Bit(true));
+    };
+
+    TagLib::PropertyMap props = ref.file()->properties();
+    auto getProp = [&](const char *key) -> QString {
+        auto it = props.find(key);
+        if (it != props.end() && !it->second.isEmpty())
+            return toQ(it->second.front());
+        return {};
+    };
+
+    // Same as Scanner: "-6.50 dB" -> -6.5
+    auto parseRg = [](const QString &raw, double &out) {
+        QString s = raw.trimmed();
+        s.remove("dB", Qt::CaseInsensitive);
+        bool ok = false;
+        double v = s.trimmed().toDouble(&ok);
+        if (ok) out = v;
+        return ok;
+    };
+
+    QString albumArtist = getProp("ALBUMARTIST");
+    if (albumArtist.isEmpty()) albumArtist = getProp("ALBUM ARTIST");
+    if (albumArtist.isEmpty()) albumArtist = toQ(ref.tag()->artist());
+    if (albumArtist.isEmpty()) albumArtist = "Unknown Artist";
+
+    QString album = toQ(ref.tag()->album());
+    if (album.isEmpty()) album = "Unknown Album";
+
+    QString title = toQ(ref.tag()->title());
+    if (title.isEmpty()) title = baseName;
+
+    e.title       = title;
+    e.artist      = albumArtist;   // same as albumEntries(): the album artist
+    e.album       = album;
+    e.genre       = toQ(ref.tag()->genre());
+    e.year        = static_cast<int>(ref.tag()->year());
+    e.trackNumber = static_cast<int>(ref.tag()->track());
+
+    const QString discStr = getProp("DISCNUMBER");
+    e.discNumber = discStr.isEmpty() ? 1 : discStr.split('/').first().toInt();
+
+    if (ref.audioProperties())
+        e.durationMs = ref.audioProperties()->lengthInMilliseconds();
+
+    e.hasRgTrackGain = parseRg(getProp("REPLAYGAIN_TRACK_GAIN"), e.rgTrackGain);
+    parseRg(getProp("REPLAYGAIN_TRACK_PEAK"), e.rgTrackPeak);
+    e.hasRgAlbumGain = parseRg(getProp("REPLAYGAIN_ALBUM_GAIN"), e.rgAlbumGain);
+    parseRg(getProp("REPLAYGAIN_ALBUM_PEAK"), e.rgAlbumPeak);
+
+    // Reuse the library's cached cover if this album is already scanned;
+    // otherwise no art (we don't extract/cache here).
+    const QString artPath = Scanner::artCachePathFor(albumArtist, album);
+    if (QFile::exists(artPath))
+        e.artPath = artPath;
+
+    return e;
 }
 
 // ---------------------------------------------------------------------------

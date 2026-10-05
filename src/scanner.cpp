@@ -28,6 +28,21 @@ const QStringList Scanner::s_audioExtensions = {
     "mp3", "flac", "ogg", "opus", "m4a", "aac", "wav", "wv", "ape", "mpc"
 };
 
+bool Scanner::isSupportedAudioFile(const QString &path)
+{
+    return s_audioExtensions.contains(QFileInfo(path).suffix().toLower());
+}
+
+QString Scanner::artCachePathFor(const QString &albumArtist, const QString &albumTitle)
+{
+    QString cacheDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                       + "/artcache";
+    // Use a hash of artist+album as filename so we don't re-save duplicates
+    QString key = albumArtist + "|" + albumTitle;
+    QString hash = QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Md5).toHex();
+    return cacheDir + "/" + hash + ".jpg";
+}
+
 Scanner::Scanner(Database *db, QObject *parent)
     : QObject(parent), m_db(db)
 {}
@@ -128,14 +143,8 @@ static QString saveArtToCache(const QByteArray &data, const QString &albumArtist
 {
     if (data.isEmpty()) return {};
 
-    QString cacheDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-                       + "/artcache";
-    QDir().mkpath(cacheDir);
-
-    // Use a hash of artist+album as filename so we don't re-save duplicates
-    QString key = albumArtist + "|" + albumTitle;
-    QString hash = QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Md5).toHex();
-    QString path = cacheDir + "/" + hash + ".jpg";
+    QString path = Scanner::artCachePathFor(albumArtist, albumTitle);
+    QDir().mkpath(QFileInfo(path).absolutePath());
 
     QFile f(path);
     if (f.open(QIODevice::WriteOnly))

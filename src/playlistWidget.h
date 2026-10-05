@@ -78,6 +78,10 @@ public:
     // actually renders. m_columns holds every defined column, shown or not.
     QList<ColumnDef> visibleColumns() const;
 
+
+    // Single source of truth for "can this file be dragged in" — by extension only.
+    static bool isSupportedAudioFile(const QString &path);
+
 signals:
     void trackDoubleClicked(const QString &filePath, int playlistRow);
     void settingsRequested();
@@ -94,6 +98,11 @@ signals:
     // Same, but for a multi-album rubber-band selection dragged from the
     // album grid. albumIds is already in on-screen order.
     void albumsDroppedAt(QList<int> albumIds, int atTrackIndex);
+
+
+    // Emitted when audio files are dropped from an external file manager.
+    // Only paths that passed isSupportedAudioFile() and exist on disk.
+    void filesDroppedAt(QStringList filePaths, int atTrackIndex);
 
     // Emitted for Tags → Edit… — one or more files, in selection order.
     void editTagsRequested(const QStringList &filePaths);

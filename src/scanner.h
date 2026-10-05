@@ -19,6 +19,11 @@ public:
     // SoftScan: only add/update changed files.
     // HardScan: caller must clearAll() the DB first; then re-scans everything.
     void scan(const QStringList &directories, ScanMode mode = SoftScan);
+
+    // Shared with the playlist's file drag-in so "what counts as audio" and
+    // "where cached art lives" each have exactly one definition.
+    static bool isSupportedAudioFile(const QString &path);
+    static QString artCachePathFor(const QString &albumArtist, const QString &albumTitle);
 signals:
     void scanStarted(int totalFiles);
     void fileScanned(const QString &filePath);

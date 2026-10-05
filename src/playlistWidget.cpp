@@ -24,11 +24,46 @@
 #include <QKeyEvent>
 #include <QVariantAnimation>
 #include <QStyle>
+#include <QFileInfo>
+#include <QUrl>
+#include "scanner.h"
 
 // Mime type we accept from the album grid
 static const char *kAlbumMime = "application/x-albumid";
 static const char *kAlbumsMime = "application/x-albumids";
 static const char *kInternalMime = "application/x-playlist-rows";
+
+
+bool PlaylistWidget::isSupportedAudioFile(const QString &path)
+{
+    return Scanner::isSupportedAudioFile(path);
+}
+
+// Cheap check for dragEnter/dragMove (fire on every mouse move): extension
+// only, no disk access, stops at the first match.
+static bool hasDroppableFiles(const QMimeData *mime)
+{
+    if (!mime || !mime->hasUrls()) return false;
+    for (const QUrl &u : mime->urls())
+        if (u.isLocalFile() && PlaylistWidget::isSupportedAudioFile(u.toLocalFile()))
+            return true;
+    return false;
+}
+
+// Full check, only used on the actual drop: local, exists, is a file
+// (so folders are skipped for now), supported extension. Order preserved.
+static QStringList audioPathsFromMime(const QMimeData *mime)
+{
+    QStringList out;
+    if (!mime || !mime->hasUrls()) return out;
+    for (const QUrl &u : mime->urls()) {
+        if (!u.isLocalFile()) continue;
+        const QString p = u.toLocalFile();
+        if (QFileInfo(p).isFile() && PlaylistWidget::isSupportedAudioFile(p))
+            out << p;
+    }
+    return out;
+}
 
 // The "Playing" indicator column — shared between applySettings()'s default
 // column list, its one-time migration for older configs, and the new
@@ -837,7 +872,8 @@ void PlaylistWidget::drawRow(QPainter *painter, const QStyleOptionViewItem &opti
 void PlaylistWidget::dragEnterEvent(QDragEnterEvent *event)
 {
     if (event->mimeData()->hasFormat(kAlbumMime) || event->mimeData()->hasFormat(kAlbumsMime)
-        || event->mimeData()->hasFormat(kInternalMime)) {
+        || event->mimeData()->hasFormat(kInternalMime)
+        || hasDroppableFiles(event->mimeData())) {
         event->acceptProposedAction();
         m_dropIndicatorIndex = dropTrackIndex(event->pos());
         viewport()->update();
@@ -849,7 +885,8 @@ void PlaylistWidget::dragEnterEvent(QDragEnterEvent *event)
 void PlaylistWidget::dragMoveEvent(QDragMoveEvent *event)
 {
     if (event->mimeData()->hasFormat(kAlbumMime) || event->mimeData()->hasFormat(kAlbumsMime)
-        || event->mimeData()->hasFormat(kInternalMime)) {
+        || event->mimeData()->hasFormat(kInternalMime)
+        || hasDroppableFiles(event->mimeData())) {
         event->acceptProposedAction();
         int idx = dropTrackIndex(event->pos());
         if (idx != m_dropIndicatorIndex) {
@@ -899,6 +936,23 @@ void PlaylistWidget::dropEvent(QDropEvent *event)
         event->acceptProposedAction();
 
         emit albumsDroppedAt(albumIds, trackIdx);
+        return;
+    }
+
+    if (event->mimeData()->hasUrls()) {
+        m_dropIndicatorIndex = -1;
+        viewport()->update();
+
+        const QStringList paths = audioPathsFromMime(event->mimeData());
+        if (paths.isEmpty()) { event->ignore(); return; }
+
+        int trackIdx = dropTrackIndex(event->pos());
+        // CopyAction on purpose: accepting a proposed Move can make the
+        // file manager delete the source file afterwards.
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+
+        emit filesDroppedAt(paths, trackIdx);
         return;
     }
 
