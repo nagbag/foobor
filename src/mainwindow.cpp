@@ -919,11 +919,9 @@ PlaylistEntry MainWindow::entryFromFile(const QString &filePath)
     e.hasRgAlbumGain = parseRg(getProp("REPLAYGAIN_ALBUM_GAIN"), e.rgAlbumGain);
     parseRg(getProp("REPLAYGAIN_ALBUM_PEAK"), e.rgAlbumPeak);
 
-    // Reuse the library's cached cover if this album is already scanned;
-    // otherwise no art (we don't extract/cache here).
-    const QString artPath = Scanner::artCachePathFor(albumArtist, album);
-    if (QFile::exists(artPath))
-        e.artPath = artPath;
+    // Cached cover if the library already has this album, otherwise pull
+    // the embedded art into the same cache. Empty if the file has none.
+    e.artPath = Scanner::ensureArtCached(filePath, albumArtist, album);
 
     return e;
 }

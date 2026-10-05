@@ -24,6 +24,14 @@ public:
     // "where cached art lives" each have exactly one definition.
     static bool isSupportedAudioFile(const QString &path);
     static QString artCachePathFor(const QString &albumArtist, const QString &albumTitle);
+
+
+    // Cached cover path for this album. If it isn't cached yet, extracts the
+    // embedded art from filePath into the cache first. Empty if the file has none.
+    static QString ensureArtCached(const QString &filePath, const QString &albumArtist,
+                                   const QString &albumTitle);
+
+
 signals:
     void scanStarted(int totalFiles);
     void fileScanned(const QString &filePath);

@@ -153,6 +153,18 @@ static QString saveArtToCache(const QByteArray &data, const QString &albumArtist
     return path;
 }
 
+QString Scanner::ensureArtCached(const QString &filePath, const QString &albumArtist,
+                                 const QString &albumTitle)
+{
+    // Cache hit: this album was already scanned or dropped before — skip
+    // reopening the file.
+    const QString cached = artCachePathFor(albumArtist, albumTitle);
+    if (QFile::exists(cached))
+        return cached;
+
+    return saveArtToCache(extractArtData(filePath), albumArtist, albumTitle);
+}
+
 // Parses a ReplayGain tag value like "-6.50 dB" into a double.
 static bool parseReplayGainDb(const QString &raw, double &outDb)
 {
