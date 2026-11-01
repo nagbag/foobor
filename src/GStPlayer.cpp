@@ -14,7 +14,7 @@ GstPlayer::GstPlayer(QObject *parent)
     connect(&m_posTimer, &QTimer::timeout, this, [this]{
         emit positionChanged(position());
     });
-    m_posTimer.start(250);
+    m_posTimer.start(50);
 }
 
 GstPlayer::~GstPlayer()

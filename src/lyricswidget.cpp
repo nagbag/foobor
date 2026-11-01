@@ -2,6 +2,7 @@
 
 #include <QScrollBar>
 #include <QPropertyAnimation>
+#include <QSettings>
 
 // ---------------------------------------------------------------------------
 // Shared style constants
@@ -52,6 +53,7 @@ LyricsWidget::LyricsWidget(QWidget *parent)
     root->addWidget(m_noLyricsLabel);
 
     showNoLyrics(); // default state
+    reloadSettings();
 }
 
 // ---------------------------------------------------------------------------
@@ -59,6 +61,7 @@ void LyricsWidget::clearAll()
 {
     // Remove all line labels (synced mode)
     for (QLabel *l : m_labels) {
+        if (!l) continue;   // blank (gap) lines have no label
         m_layout->removeWidget(l);
         delete l;
     }
@@ -73,7 +76,6 @@ void LyricsWidget::clearAll()
     }
 }
 
-// ---------------------------------------------------------------------------
 void LyricsWidget::showSynced(const QList<LyricLine> &lines)
 {
     clearAll();
@@ -87,7 +89,13 @@ void LyricsWidget::showSynced(const QList<LyricLine> &lines)
     m_layout->addStretch(1);
 
     for (const LyricLine &line : lines) {
-        auto *lbl = new QLabel(line.text.isEmpty() ? "·" : line.text, m_container);
+        // Blank (gap) lines get no label — they're never focused. nullptr
+        // keeps m_labels index-aligned with m_lines.
+        if (line.text.isEmpty()) {
+            m_labels << nullptr;
+            continue;
+        }
+        auto *lbl = new QLabel(line.text, m_container);
         lbl->setAlignment(Qt::AlignCenter);
         lbl->setWordWrap(true);
         lbl->setStyleSheet(kStyleNone);
@@ -120,28 +128,33 @@ void LyricsWidget::showUnsynced(const QString &text)
     m_scroll->verticalScrollBar()->setValue(0);
 }
 
-// ---------------------------------------------------------------------------
-void LyricsWidget::showNoLyrics()
+void LyricsWidget::showMessage(const QString &text)
 {
     clearAll();
     m_mode = Mode::None;
     m_scroll->hide();
+    m_noLyricsLabel->setText(text);
     m_noLyricsLabel->show();
 }
+
+void LyricsWidget::showNoLyrics()     { showMessage("No Lyrics Found"); }
+void LyricsWidget::showInstrumental() { showMessage("Instrumental"); }
 
 // ---------------------------------------------------------------------------
 // Called on every position tick.  Only active in synced mode.
 void LyricsWidget::setPosition(qint64 ms)
 {
+    m_lastPositionMs = ms;
     if (m_mode != Mode::Synced || m_lines.isEmpty()) return;
 
-    // Find the last line whose timestamp <= current position.
-    // Binary search since lines are sorted.
+    // Positive offset = highlight earlier, so push the clock forward.
+    const qint64 linePos = ms + m_lineOffsetMs;
+
     int newActive = -1;
     int lo = 0, hi = m_lines.size() - 1;
     while (lo <= hi) {
         int mid = (lo + hi) / 2;
-        if (m_lines[mid].ms <= ms) {
+        if (m_lines[mid].ms <= linePos) {
             newActive = mid;
             lo = mid + 1;
         } else {
@@ -149,18 +162,40 @@ void LyricsWidget::setPosition(qint64 ms)
         }
     }
 
-    if (newActive == m_activeLine) return;
-
-    // De-style previous active line
-    if (m_activeLine >= 0 && m_activeLine < m_labels.size())
-        m_labels[m_activeLine]->setStyleSheet(kStyleBase);
-
-    m_activeLine = newActive;
-
-    if (m_activeLine >= 0 && m_activeLine < m_labels.size()) {
-        m_labels[m_activeLine]->setStyleSheet(kStyleActive);
-        scrollToActive(true);
+    // Gap rule: focus nothing if the line we landed on is blank, or has a
+    // line-end timestamp that playback has already passed. Focus returns
+    // when the next content line's start time is reached.
+    if (newActive >= 0) {
+        const LyricLine &cur = m_lines[newActive];
+        const bool blank    = cur.text.isEmpty();
+        const bool finished = cur.endMs > cur.ms && linePos >= cur.endMs;
+        if (blank || finished)
+            newActive = -1;
     }
+
+    bool lineChanged = (newActive != m_activeLine);
+
+    if (lineChanged) {
+        // De-style previous active line; restore plain text if it was eLRC
+        if (m_activeLine >= 0 && m_activeLine < m_labels.size()) {
+            m_labels[m_activeLine]->setStyleSheet(kStyleBase);
+            if (!m_lines[m_activeLine].words.isEmpty())
+                m_labels[m_activeLine]->setText(m_lines[m_activeLine].text);
+        }
+
+        m_activeLine = newActive;
+
+        // newActive == -1 → nothing styled, no scroll
+        if (m_activeLine >= 0 && m_activeLine < m_labels.size()) {
+            m_labels[m_activeLine]->setStyleSheet(kStyleActive);
+            scrollToActive(true);
+        }
+    }
+
+    // Per-tick word highlight update — runs every tick for active eLRC lines
+    if (m_activeLine >= 0 && m_activeLine < m_labels.size()
+        && !m_lines[m_activeLine].words.isEmpty())
+        updateWordHighlight(ms);
 }
 
 // ---------------------------------------------------------------------------
@@ -190,4 +225,28 @@ void LyricsWidget::scrollToActive(bool animate)
     anim->setStartValue(m_scroll->verticalScrollBar()->value());
     anim->setEndValue(target);
     anim->start(QAbstractAnimation::DeleteWhenStopped);
+}
+void LyricsWidget::updateWordHighlight(qint64 ms)
+{
+    const LyricLine &line = m_lines[m_activeLine];
+    QLabel *lbl = m_labels[m_activeLine];
+    const qint64 wordPos = ms + m_wordOffsetMs;   // + = words light up earlier
+
+    QString html;
+    for (const LyricWord &w : line.words) {
+        QString esc = w.text.toHtmlEscaped();
+        if (w.ms <= wordPos)
+            html += "<span style=\"color:rgba(255,255,255,1.0);\">" + esc + "</span> ";
+        else
+            html += "<span style=\"color:rgba(255,255,255,0.3);\">" + esc + "</span> ";
+    }
+    lbl->setText(html.trimmed());
+}
+
+void LyricsWidget::reloadSettings()
+{
+    QSettings s("MusicPlayer", "musicplayer");
+    m_lineOffsetMs = s.value("lyrics/lineOffsetMs", 0).toLongLong();
+    m_wordOffsetMs = s.value("lyrics/wordOffsetMs", 0).toLongLong();
+    setPosition(m_lastPositionMs);   // apply now, even while paused
 }

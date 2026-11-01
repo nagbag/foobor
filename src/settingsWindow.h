@@ -29,7 +29,7 @@ class SettingsWindow : public QDialog
 public:
     enum Page {
         PagePlaylist = 0, PageColours = 1, PageSpectrum = 2, PageLibrary = 3, PageShortcuts = 4,
-        PageGeneral = 5, PagePlayback = 6, PageAlbumBrowser = 7, PageArtistList = 8
+        PageGeneral = 5, PagePlayback = 6, PageAlbumBrowser = 7, PageArtistList = 8, PageLyricDisplay = 9
     };
     explicit SettingsWindow(QWidget *parent = nullptr);
 
@@ -70,6 +70,8 @@ signals:
     void variantGroupingSettingsChanged();
 
     void artistListSettingsChanged();
+    void lyricSettingsChanged();
+
 
 private:
 
@@ -95,6 +97,7 @@ private:
     void buildPlaybackPage();
     void buildAlbumBrowserPage();
     void buildArtistListPage();
+    void buildLyricDisplayPage();
     void reconcileVariantPriorityList();   // keeps the priority list in sync with the suffix textbox
 
     void buildShortcutsPage();
@@ -204,6 +207,9 @@ private:
 
     QCheckBox *m_artistStripTheCheck = nullptr;
     QCheckBox *m_artistStripACheck   = nullptr;
+
+    QSpinBox *m_lyricLineOffsetSpin = nullptr;
+    QSpinBox *m_lyricWordOffsetSpin = nullptr;
 
     QComboBox *m_rgModeCombo         = nullptr;
     QSlider   *m_rgPreampWithRG      = nullptr;

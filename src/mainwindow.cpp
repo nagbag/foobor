@@ -177,6 +177,8 @@ MainWindow::MainWindow(QWidget *parent)
             m_lyricsWidget, &LyricsWidget::showUnsynced, Qt::QueuedConnection);
     connect(m_lyricsLoader, &LyricsLoader::noLyricsFound,
             m_lyricsWidget, &LyricsWidget::showNoLyrics, Qt::QueuedConnection);
+    connect(m_lyricsLoader, &LyricsLoader::instrumentalFound,
+            m_lyricsWidget, &LyricsWidget::showInstrumental, Qt::QueuedConnection);
 
     connect(m_settingsWindow, &SettingsWindow::hardScanRequested,
             this, [this](const QString &folder){
@@ -608,6 +610,9 @@ connect(m_playlistView, &PlaylistWidget::settingsRequested, this, [this]{
     connect(m_settingsWindow, &SettingsWindow::playlistSettingsChanged,
             m_playlistView, &PlaylistWidget::applySettings);
 
+    connect(m_settingsWindow, &SettingsWindow::lyricSettingsChanged,
+            m_lyricsWidget, &LyricsWidget::reloadSettings);
+
     connect(m_settingsWindow, &SettingsWindow::artistListSettingsChanged,
             this, &MainWindow::refreshBrowserData);
 
@@ -618,7 +623,7 @@ connect(m_playlistView, &PlaylistWidget::settingsRequested, this, [this]{
             });
 
     connect(m_gst, &GstPlayer::positionChanged,
-            m_lyricsWidget, &LyricsWidget::setPosition, Qt::QueuedConnection);
+            m_lyricsWidget, &LyricsWidget::setPosition);
 
     connect(m_gst, &GstPlayer::pcmAvailable,
             m_spectrumAnalyzer, &SpectrumAnalyzer::onPcmAvailable,

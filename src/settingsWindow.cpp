@@ -101,6 +101,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     addChildPage(uiItem, "Album browser", PageAlbumBrowser);
     addChildPage(uiItem, "Artist list",   PageArtistList);
     addChildPage(uiItem, "Playlist",      PagePlaylist);
+    addChildPage(uiItem, "Lyric Display", PageLyricDisplay);
     auto *visualisationsItem = addHeader(uiItem, "Visualisations");
     addChildPage(visualisationsItem, "Colours",  PageColours);
     addChildPage(visualisationsItem, "Spectrum", PageSpectrum);
@@ -131,6 +132,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     buildPlaybackPage();      // index 6
     buildAlbumBrowserPage();  // index 7
     buildArtistListPage();    // index 8
+    buildLyricDisplayPage();  // index 9
 
     connect(m_categoryList, &QTreeWidget::currentItemChanged, this,
             [this](QTreeWidgetItem *current, QTreeWidgetItem *) {
@@ -216,6 +218,11 @@ void SettingsWindow::saveAllSettings()
     s.setValue("library/artistListStripA",   m_artistStripACheck->isChecked());
     emit artistListSettingsChanged();
 
+    // Lyric display — timing offsets
+    s.setValue("lyrics/lineOffsetMs", m_lyricLineOffsetSpin->value());
+    s.setValue("lyrics/wordOffsetMs", m_lyricWordOffsetSpin->value());
+    emit lyricSettingsChanged();
+
     // Library — volume range
     s.setValue("volume/min", m_volMin->value());
     s.setValue("volume/max", m_volMax->value());
@@ -295,7 +302,7 @@ void SettingsWindow::openLastPage()
 {
     QSettings s("MusicPlayer", "musicplayer");
     int saved = s.value("settingsWindow/lastPage", static_cast<int>(PageGeneral)).toInt();
-    if (saved < 0 || saved > static_cast<int>(PageArtistList))
+    if (saved < 0 || saved > static_cast<int>(PageLyricDisplay))
         saved = static_cast<int>(PageGeneral);   // corrupted/missing value — fall back to first-run default
     openPage(static_cast<Page>(saved));
 }
@@ -1284,6 +1291,51 @@ void SettingsWindow::buildArtistListPage()
 
     vbox->addWidget(sortGroup);
     vbox->addStretch();
+
+    auto *scrollArea = new QScrollArea;
+    scrollArea->setWidget(page);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_stack->addWidget(scrollArea);
+}
+
+void SettingsWindow::buildLyricDisplayPage()
+{
+    auto *page = new QWidget;
+    auto *vbox = new QVBoxLayout(page);
+    vbox->setContentsMargins(12, 12, 12, 12);
+    vbox->setSpacing(12);
+
+    auto *timingGroup = new QGroupBox("Synced lyric timing");
+    auto *timingForm  = new QFormLayout(timingGroup);
+
+    m_lyricLineOffsetSpin = new QSpinBox;
+    m_lyricLineOffsetSpin->setRange(-10000, 10000);
+    m_lyricLineOffsetSpin->setSingleStep(50);
+    m_lyricLineOffsetSpin->setSuffix(" ms");
+    timingForm->addRow("Line offset:", m_lyricLineOffsetSpin);
+
+    m_lyricWordOffsetSpin = new QSpinBox;
+    m_lyricWordOffsetSpin->setRange(-10000, 10000);
+    m_lyricWordOffsetSpin->setSingleStep(50);
+    m_lyricWordOffsetSpin->setSuffix(" ms");
+    timingForm->addRow("Word offset (eLRC):", m_lyricWordOffsetSpin);
+
+    auto *hint = new QLabel(
+        "Positive values highlight lyrics earlier; negative values highlight them "
+        "later. Line offset applies to all synced lyrics; word offset only applies "
+        "to eLRC files with word timestamps.");
+    hint->setWordWrap(true);
+    hint->setStyleSheet("color: #888; font-size: 11px;");
+    timingForm->addRow(hint);
+
+    vbox->addWidget(timingGroup);
+    vbox->addStretch();
+
+    QSettings qs("MusicPlayer", "musicplayer");
+    m_lyricLineOffsetSpin->setValue(qs.value("lyrics/lineOffsetMs", 0).toInt());
+    m_lyricWordOffsetSpin->setValue(qs.value("lyrics/wordOffsetMs", 0).toInt());
 
     auto *scrollArea = new QScrollArea;
     scrollArea->setWidget(page);
