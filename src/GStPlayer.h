@@ -62,11 +62,18 @@ private:
 
     // GStreamer bus / callbacks (static, bridged to instance)
     static gboolean  busCallback(GstBus *bus, GstMessage *msg, gpointer data);
+    static GstBusSyncReply busSyncHandler(GstBus *bus, GstMessage *msg, gpointer data);
     static void      aboutToFinish(GstElement *playbin, gpointer data);
 
     GstElement  *m_playbin  = nullptr;
     GstElement  *m_appsink  = nullptr;
     GstElement  *m_split    = nullptr;
+    // User volume (slider). Two `volume` elements driven together: one right
+    // before the audio sink (so a change is heard immediately instead of after
+    // the ~1s of audio buffered in q_audio), one on the spectrum branch just
+    // before the appsink (so the bars still follow the volume as before).
+    GstElement  *m_userVolume     = nullptr;
+    GstElement  *m_userVolumeSpec = nullptr;
     GstElement  *m_rgVolume = nullptr;   // applies ReplayGain before the tee, so
         // both playback and spectrum see it
     gulong       m_atfSignal = 0;

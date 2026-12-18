@@ -41,7 +41,7 @@ void SpectrumAnalyzer::fft(QVector<float> &re, QVector<float> &im)
 QVector<float> SpectrumAnalyzer::computeBands(const QVector<float> &samples, int fftSize)
 {
     QVector<float> re(fftSize, 0.0f), im(fftSize, 0.0f);
-    int copyLen = std::min(samples.size(), fftSize);
+    int copyLen = std::min(int(samples.size()), fftSize);
     for (int i = 0; i < copyLen; ++i) {
         float w = 0.5f * (1.0f - qCos(2.0f * M_PI * i / (fftSize - 1)));
         re[i] = samples[i] * w;

@@ -6,15 +6,34 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(Qt5 REQUIRED COMPONENTS Core Widgets Sql OpenGL Concurrent Network)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Widgets Sql OpenGL OpenGLWidgets Concurrent Network)
 find_package(PkgConfig REQUIRED)
-find_package(Qt5 COMPONENTS X11Extras REQUIRED)
-pkg_check_modules(TAGLIB   REQUIRED taglib)
-pkg_check_modules(GST      REQUIRED gstreamer-1.0)
-pkg_check_modules(GST_APP  REQUIRED gstreamer-app-1.0)
-pkg_check_modules(GST_AUD  REQUIRED gstreamer-audio-1.0)
 
-add_executable(musicplayer
+if(APPLE)
+    # Official GStreamer.framework installer (gstreamer.freedesktop.org) puts
+    # its .pc files here; Homebrew has no macOS 14 bottles for gstreamer.
+    set(GST_FRAMEWORK_ROOT /Library/Frameworks/GStreamer.framework/Versions/Current)
+    if(EXISTS ${GST_FRAMEWORK_ROOT}/lib/pkgconfig)
+        set(ENV{PKG_CONFIG_PATH} "${GST_FRAMEWORK_ROOT}/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+    endif()
+endif()
+
+# Global shortcuts are implemented with X11 key grabs. Not available on macOS
+# (and not useful on pure Wayland), so everything X11 is optional.
+if(APPLE)
+    option(FOOBOR_X11 "Build X11 global-shortcut support" OFF)
+else()
+    option(FOOBOR_X11 "Build X11 global-shortcut support" ON)
+endif()
+
+# IMPORTED_TARGET carries include *and* link directories (needed for Homebrew's
+# /opt/homebrew prefix, which is not on the compiler's default search path).
+pkg_check_modules(TAGLIB   REQUIRED IMPORTED_TARGET taglib)
+pkg_check_modules(GST      REQUIRED IMPORTED_TARGET gstreamer-1.0)
+pkg_check_modules(GST_APP  REQUIRED IMPORTED_TARGET gstreamer-app-1.0)
+pkg_check_modules(GST_AUD  REQUIRED IMPORTED_TARGET gstreamer-audio-1.0)
+
+add_executable(musicplayer MACOSX_BUNDLE
     src/main.cpp
     src/mainwindow.cpp      src/mainwindow.h
     src/database.cpp        src/database.h
@@ -52,25 +71,58 @@ add_executable(musicplayer
 target_include_directories(musicplayer PRIVATE
     src
     colorthief
-    ${TAGLIB_INCLUDE_DIRS}
-    ${GST_INCLUDE_DIRS}
-    ${GST_APP_INCLUDE_DIRS}
-    ${GST_AUD_INCLUDE_DIRS}
 )
 
+# The code does #include <taglib/fileref.h>, but taglib.pc only exports
+# -I<prefix>/include/taglib. On Linux <prefix> is /usr (implicit); on macOS it
+# is /opt/homebrew or /usr/local and has to be added by hand.
+pkg_get_variable(TAGLIB_INCDIR taglib includedir)
+if(TAGLIB_INCDIR)
+    target_include_directories(musicplayer PRIVATE ${TAGLIB_INCDIR})
+endif()
+
 target_link_libraries(musicplayer PRIVATE
-    Qt5::Core
-    Qt5::Widgets
-    Qt5::Sql
-    Qt5::OpenGL
-    Qt5::Concurrent
-    Qt5::X11Extras
-    Qt5::Network
-    ${TAGLIB_LIBRARIES}
-    ${GST_LIBRARIES}
-    ${GST_APP_LIBRARIES}
-    ${GST_AUD_LIBRARIES}
-    GL
-    X11
-    xcb
+    Qt6::Core
+    Qt6::Widgets
+    Qt6::Sql
+    Qt6::OpenGL
+    Qt6::OpenGLWidgets
+    Qt6::Concurrent
+    Qt6::Network
+    PkgConfig::TAGLIB
+    PkgConfig::GST
+    PkgConfig::GST_APP
+    PkgConfig::GST_AUD
 )
+
+if(FOOBOR_X11)
+    target_compile_definitions(musicplayer PRIVATE HAVE_X11)
+    target_link_libraries(musicplayer PRIVATE X11 xcb)
+endif()
+
+if(APPLE)
+    # QOpenGLWidget pulls in <OpenGL/gl.h>, which Apple has deprecated.
+    target_compile_definitions(musicplayer PRIVATE GL_SILENCE_DEPRECATION)
+else()
+    target_link_libraries(musicplayer PRIVATE GL)
+endif()
+
+if(APPLE)
+    # App bundle: Retina rendering needs NSHighResolutionCapable from Info.plist,
+    # and the menu bar / Dock use the bundle name.
+    set(MACOSX_ICON ${CMAKE_SOURCE_DIR}/src/icons/foobor.icns)
+    if(EXISTS ${MACOSX_ICON})
+        set_source_files_properties(${MACOSX_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+        target_sources(musicplayer PRIVATE ${MACOSX_ICON})
+    endif()
+    set_target_properties(musicplayer PROPERTIES
+        OUTPUT_NAME                           "Foobor"
+        MACOSX_BUNDLE_BUNDLE_NAME             "Foobor"
+        MACOSX_BUNDLE_GUI_IDENTIFIER          "io.github.foobor"
+        MACOSX_BUNDLE_BUNDLE_VERSION          "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING    "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_ICON_FILE               "foobor.icns"
+        MACOSX_BUNDLE_INFO_STRING             "Foobor music player"
+    )
+    # Default Info.plist template already sets NSHighResolutionCapable = True.
+endif()

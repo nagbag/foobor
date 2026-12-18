@@ -1,6 +1,8 @@
 #pragma once
 #include <QOpenGLWidget>
 #include <QOpenGLShaderProgram>
+#include <QOpenGLBuffer>
+#include <QOpenGLVertexArrayObject>
 #include <QTimer>
 #include <QColor>
 #include <QElapsedTimer>
@@ -26,6 +28,8 @@ protected:
 
 private:
     QOpenGLShaderProgram m_program;
+    QOpenGLVertexArrayObject m_vao;   // required by core-profile contexts (macOS)
+    QOpenGLBuffer        m_vbo{QOpenGLBuffer::VertexBuffer};
     QTimer               m_timer;
     QElapsedTimer        m_elapsed;
     QColor               m_c1, m_c2, m_c3;

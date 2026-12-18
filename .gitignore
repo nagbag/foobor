@@ -1,2 +1,4 @@
 test_directory/
 src/make_text.sh
+build-mac/
+.DS_Store

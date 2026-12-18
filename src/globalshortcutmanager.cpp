@@ -8,7 +8,9 @@
 #include <QPlainTextEdit>
 #include <QKeySequenceEdit>
 #include <QDebug>
-#include <QtX11Extras/QX11Info>
+
+#ifdef HAVE_X11
+#include <QGuiApplication>
 
 #include <X11/Xlib.h>
 #include <X11/keysym.h>
@@ -25,6 +27,7 @@ static constexpr unsigned s_ignoredMasks[] = {
     LockMask | Mod5Mask,
     Mod2Mask | LockMask | Mod5Mask,
 };
+#endif // HAVE_X11
 
 static const QList<ShortcutDef> s_defs = {
     { "play_pause",        "Play / Pause",           "Ctrl+P",     true  },
@@ -87,6 +90,7 @@ void GlobalShortcutManager::saveBindings(const QList<ShortcutBinding> &bindings)
     s.endArray();
 }
 // ── Conversion helpers ──────────────────────────────────────────────────────
+#ifdef HAVE_X11
 
 static unsigned qtModToX11(Qt::KeyboardModifiers m)
 {
@@ -153,6 +157,17 @@ static KeySym qtKeyToKeySym(int k)
 
 static int x11ErrIgnore(Display *, XErrorEvent *) { return 0; }
 
+// Qt6 dropped QX11Info; the display now comes from the platform interface.
+// Null when running on Wayland / any non-xcb platform.
+static Display *x11Display()
+{
+    if (auto *x11 = qGuiApp->nativeInterface<QNativeInterface::QX11Application>())
+        return x11->display();
+    return nullptr;
+}
+
+#endif // HAVE_X11
+
 // ── Lifecycle ───────────────────────────────────────────────────────────────
 
 GlobalShortcutManager::GlobalShortcutManager(QObject *parent)
@@ -178,11 +193,12 @@ void GlobalShortcutManager::reload()
 
 void GlobalShortcutManager::ungrabAll()
 {
+#ifdef HAVE_X11
     // Release X11 grabs
     if (!m_grabs.isEmpty()) {
-        Display *disp = QX11Info::display();
+        Display *disp = x11Display();
         if (disp) {
-            Window root = QX11Info::appRootWindow();
+            Window root = DefaultRootWindow(disp);
             XSetErrorHandler(x11ErrIgnore);
             for (const Grab &g : m_grabs)
                 for (unsigned ign : s_ignoredMasks)
@@ -192,6 +208,7 @@ void GlobalShortcutManager::ungrabAll()
         }
         m_grabs.clear();
     }
+#endif
 
     // Release local QShortcuts
     qDeleteAll(m_localShortcuts);
@@ -202,22 +219,27 @@ void GlobalShortcutManager::grabAll()
 {
     QList<ShortcutBinding> bindings = loadBindings();
 
-    Display *disp = QX11Info::display();
-    Window   root = QX11Info::appRootWindow();
     QWidget *parentWidget = qobject_cast<QWidget *>(parent());
 
+#ifdef HAVE_X11
+    Display *disp = x11Display();
+    Window   root = disp ? DefaultRootWindow(disp) : 0;
     if (disp)
         XSetErrorHandler(x11ErrIgnore);
+    const bool canGrab = (disp != nullptr);
+#else
+    [[maybe_unused]] const bool canGrab = false;   // no OS-level grab backend on this platform
+#endif
 
     for (const ShortcutBinding &b : bindings) {
         QKeySequence seq(b.key);
         if (seq.isEmpty()) continue;
 
-        int combined = seq[0];
-        auto mods  = Qt::KeyboardModifiers(combined & Qt::KeyboardModifierMask);
-        int  qtKey = combined & ~Qt::KeyboardModifierMask;
-
-        if (b.global && disp) {
+#ifdef HAVE_X11
+        if (b.global && canGrab) {
+            int combined = seq[0].toCombined();
+            auto mods  = Qt::KeyboardModifiers(combined & Qt::KeyboardModifierMask);
+            int  qtKey = combined & ~Qt::KeyboardModifierMask;
             KeySym sym = qtKeyToKeySym(qtKey);
             if (sym == NoSymbol) {
                 qWarning() << "GlobalShortcutManager: no keysym for" << b.key;
@@ -233,8 +255,13 @@ void GlobalShortcutManager::grabAll()
                 XGrabKey(disp, keycode, modMask | ign, root,
                          False, GrabModeAsync, GrabModeAsync);
             m_grabs.append({ b.id, keycode, modMask });
-
-        } else if (!b.global && parentWidget) {
+            continue;
+        }
+#endif
+        // Local (in-window) shortcut. Also the fallback for "global" bindings
+        // when there is no grab backend (macOS, Wayland): they still work
+        // while the window is focused instead of being dead.
+        if (parentWidget) {
             auto *sc = new QShortcut(seq, parentWidget);
             connect(sc, &QShortcut::activated, this, [this, id = b.id]{
                 emit activated(id);
@@ -247,8 +274,12 @@ void GlobalShortcutManager::grabAll()
 // ── Event filter ────────────────────────────────────────────────────────────
 
 bool GlobalShortcutManager::nativeEventFilter(const QByteArray &eventType,
-                                              void *message, long *)
+                                              void *message, qintptr *)
 {
+#ifndef HAVE_X11
+    Q_UNUSED(eventType) Q_UNUSED(message)
+    return false;
+#else
     if (eventType != "xcb_generic_event_t") return false;
 
     auto *ev = static_cast<xcb_generic_event_t *>(message);
@@ -274,4 +305,5 @@ bool GlobalShortcutManager::nativeEventFilter(const QByteArray &eventType,
         return true;
     }
     return false;
+#endif // HAVE_X11
 }

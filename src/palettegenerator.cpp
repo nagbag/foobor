@@ -93,11 +93,11 @@ QHash<QString, QColor> PaletteGenerator::generateSwatches(const QImage &image,
         if (best.isValid()) {
             // 3. Nudge lightness if the best match is too far off
             float targetLight = (t.minLight + t.maxLight) / 2.0f;
-            qreal h, s, l;
+            float h, s, l;   // Qt6: QColor::getHslF() takes float*
             best.getHslF(&h, &s, &l);
             float diff = std::abs(l - targetLight);
             if (diff > 0.15f) {
-                l = qBound(0.0, l + (targetLight - l) * 0.6, 1.0);
+                l = qBound(0.0f, l + (targetLight - l) * 0.6f, 1.0f);
                 best.setHslF(h, s, l);
             }
         } else {

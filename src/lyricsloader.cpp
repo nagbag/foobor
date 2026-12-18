@@ -66,7 +66,7 @@ QString LyricsLoader::readLrcFile(const QString &filePath)
     fflush(stderr);
     if (ef.open(QIODevice::ReadOnly | QIODevice::Text)) {
         QTextStream in(&ef);
-        in.setCodec("UTF-8");
+        in.setEncoding(QStringConverter::Utf8);
         return in.readAll();
     }
 
@@ -77,7 +77,7 @@ QString LyricsLoader::readLrcFile(const QString &filePath)
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
         return {};
     QTextStream in(&f);
-    in.setCodec("UTF-8");
+    in.setEncoding(QStringConverter::Utf8);
     return in.readAll();
 }
 

@@ -674,6 +674,8 @@ void MainWindow::applyPerformanceSettings()
 // callers share one implementation instead of two copies drifting apart.
 void MainWindow::setupMenuBar()
 {
+#ifndef Q_OS_MACOS
+    // macOS uses the system menu bar, which ignores stylesheets — leave it native.
     menuBar()->setStyleSheet(
         "QMenuBar {"
         "  background-color: #262626;"
@@ -703,6 +705,7 @@ void MainWindow::setupMenuBar()
         "  margin: 4px 6px;"
         "}"
         );
+#endif
 
     // ── File ────────────────────────────────────────────────────────────────
     QMenu *fileMenu = menuBar()->addMenu("&File");
@@ -724,11 +727,13 @@ void MainWindow::setupMenuBar()
 
     QAction *quitAct = fileMenu->addAction("&Quit");
     quitAct->setShortcut(QKeySequence::Quit);
+    quitAct->setMenuRole(QAction::QuitRole);          // macOS: moves to the app menu (Cmd+Q)
     connect(quitAct, &QAction::triggered, qApp, &QApplication::quit);
 
     // ── Edit ────────────────────────────────────────────────────────────────
     QMenu *editMenu = menuBar()->addMenu("&Edit");
     QAction *settingsAct = editMenu->addAction("Settings…");
+    settingsAct->setMenuRole(QAction::PreferencesRole); // macOS: app menu, Cmd+,
     connect(settingsAct, &QAction::triggered, this, [this]{
         m_settingsWindow->openLastPage();
     });
@@ -1516,7 +1521,7 @@ void MainWindow::updateNowPlayingFormatLabel(const QString &filePath)
         TagLib::FLAC::File f(path.c_str());
         if (f.audioProperties()) {
             sampleRate    = f.audioProperties()->sampleRate();
-            bitsPerSample = f.audioProperties()->sampleWidth();
+            bitsPerSample = f.audioProperties()->bitsPerSample();
         }
     } else if (lowerExt == "m4a" || lowerExt == "aac") {
         TagLib::MP4::File f(path.c_str());

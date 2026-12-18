@@ -100,10 +100,25 @@ void BalatroBgWidget::initializeGL()
     m_program.addShaderFromSourceCode(QOpenGLShader::Vertex,   vertSrc);
     m_program.addShaderFromSourceCode(QOpenGLShader::Fragment, fragSrc);
     m_program.link();
+
+    // Core-profile GL (what macOS gives us) has no client-side vertex arrays
+    // and requires a VAO, so the quad lives in a VBO captured by a VAO.
+    static const float verts[] = { -1,-1,  1,-1,  1,1,  -1,-1,  1,1,  -1,1 };
+    m_vao.create();
+    QOpenGLVertexArrayObject::Binder vaoBinder(&m_vao);
+    m_vbo.create();
+    m_vbo.bind();
+    m_vbo.allocate(verts, sizeof(verts));
+    m_program.bind();
+    const int loc = m_program.attributeLocation("position");
+    m_program.enableAttributeArray(loc);
+    m_program.setAttributeBuffer(loc, GL_FLOAT, 0, 2);
+    m_program.release();
+    m_vbo.release();
 }
 
 void BalatroBgWidget::resizeGL(int w, int h) {
-    glViewport(0, 0, w, h);
+    QOpenGLContext::currentContext()->functions()->glViewport(0, 0, w, h);
     emit resized();
 }
 void BalatroBgWidget::paintGL()
@@ -131,19 +146,18 @@ void BalatroBgWidget::paintGL()
     m_shaderTime += dt * speed;
 
     m_program.bind();
-    m_program.setUniformValue("iResolution", QVector2D(width(), height()));
+    // gl_FragCoord is in device pixels; width()/height() are logical, so on a
+    // Retina / scaled display the shader would see half the real resolution.
+    const qreal dpr = devicePixelRatioF();
+    m_program.setUniformValue("iResolution", QVector2D(width() * dpr, height() * dpr));
     m_program.setUniformValue("iTime",       m_shaderTime);
     m_program.setUniformValue("uSaturation", saturation);
     m_program.setUniformValue("colour1",     QVector4D(m_c1.redF(), m_c1.greenF(), m_c1.blueF(), 1.0f));
     m_program.setUniformValue("colour2",     QVector4D(m_c2.redF(), m_c2.greenF(), m_c2.blueF(), 1.0f));
     m_program.setUniformValue("colour3",     QVector4D(m_c3.redF(), m_c3.greenF(), m_c3.blueF(), 1.0f));
 
-    float verts[] = { -1,-1,  1,-1,  1,1,  -1,-1,  1,1,  -1,1 };
-    int loc = m_program.attributeLocation("position");
-    m_program.enableAttributeArray(loc);
-    m_program.setAttributeArray(loc, GL_FLOAT, verts, 2);
+    QOpenGLVertexArrayObject::Binder vaoBinder(&m_vao);
     f->glDrawArrays(GL_TRIANGLES, 0, 6);
-    m_program.disableAttributeArray(loc);
     m_program.release();
 }
 void BalatroBgWidget::setPlaying(bool playing)

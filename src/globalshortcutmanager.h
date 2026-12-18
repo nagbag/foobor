@@ -36,7 +36,7 @@ signals:
 
 protected:
     bool nativeEventFilter(const QByteArray &eventType,
-                           void *message, long *result) override;
+                           void *message, qintptr *result) override;
 
 private:
     struct Grab {

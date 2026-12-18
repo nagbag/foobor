@@ -22,6 +22,7 @@ Database::~Database() { close(); }
 bool Database::open(const QString &path)
 {
     m_db = QSqlDatabase::addDatabase("QSQLITE");
+    QDir().mkpath(QFileInfo(path).absolutePath());   // first run: the app-data folder does not exist yet
     m_db.setDatabaseName(path);
 
     if (!m_db.open()) {

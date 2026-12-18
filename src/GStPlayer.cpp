@@ -65,6 +65,8 @@ void GstPlayer::buildPipeline()
     GstElement *mainConvert  = gst_element_factory_make("audioconvert",  "main_conv");
     GstElement *mainResample = gst_element_factory_make("audioresample", "main_resamp");
     GstElement *audioSink = gst_element_factory_make("autoaudiosink",  "audio_out");
+    m_userVolume          = gst_element_factory_make("volume", "user_volume");
+    m_userVolumeSpec      = gst_element_factory_make("volume", "user_volume_spec");
     GstElement *queue2    = gst_element_factory_make("queue",          "q_spectrum");
 
     g_object_set(queue2, "max-size-time",    (guint64)0, nullptr);
@@ -85,8 +87,9 @@ void GstPlayer::buildPipeline()
 
     GstElement *bin = gst_bin_new("audio_bin");
     gst_bin_add_many(GST_BIN(bin),
-                     m_rgVolume, tee, queue1, mainConvert, mainResample, audioSink,
-                     queue2, convert, resample, m_split, m_appsink, nullptr);
+                     m_rgVolume, tee, queue1, mainConvert, mainResample,
+                     m_userVolume, audioSink,
+                     queue2, m_userVolumeSpec, convert, resample, m_split, m_appsink, nullptr);
 
     // rg_volume → tee: ReplayGain is applied once, right here, before the
     // signal splits — so the real audio output and the spectrum tap below
@@ -99,11 +102,13 @@ void GstPlayer::buildPipeline()
     gst_element_link(tee,          queue1);
     gst_element_link(queue1,       mainConvert);
     gst_element_link(mainConvert,  mainResample);
-    gst_element_link(mainResample, audioSink);
+    gst_element_link(mainResample, m_userVolume);
+    gst_element_link(m_userVolume, audioSink);
 
     // tee → queue2 → audioconvert → audioresample → appsink
     gst_element_link(tee,     queue2);
-    gst_element_link(queue2,  convert);
+    gst_element_link(queue2,  m_userVolumeSpec);
+    gst_element_link(m_userVolumeSpec, convert);
     gst_element_link(convert, resample);
     gst_element_link(resample, m_split);
     gst_element_link(m_split,    m_appsink);
@@ -117,13 +122,21 @@ void GstPlayer::buildPipeline()
 
     g_object_set(m_playbin, "audio-sink", bin, nullptr);
 
+    applyVolume();
+
     // Connect about-to-finish for gapless
     m_atfSignal = g_signal_connect(m_playbin, "about-to-finish",
                                    G_CALLBACK(aboutToFinish), this);
 
-    // Watch the bus
+    // Watch the bus. gst_bus_add_watch() only fires if the default GLib main
+    // context is iterated — true for Qt on Linux (QEventDispatcherGlib) but NOT
+    // on macOS, where Qt uses its own Cocoa dispatcher and the watch would
+    // never be called (no EOS/STREAM_START/duration events). A sync handler is
+    // called straight from the posting thread, needs no main loop, and
+    // busCallback() already only bounces work to the Qt thread via
+    // QueuedConnection.
     GstBus *bus = gst_element_get_bus(m_playbin);
-    gst_bus_add_watch(bus, busCallback, this);
+    gst_bus_set_sync_handler(bus, busSyncHandler, this, nullptr);
     gst_object_unref(bus);
 }
 
@@ -131,6 +144,9 @@ void GstPlayer::teardownPipeline()
 {
     m_posTimer.stop();
     if (m_playbin) {
+        GstBus *bus = gst_element_get_bus(m_playbin);
+        gst_bus_set_sync_handler(bus, nullptr, nullptr, nullptr);
+        gst_object_unref(bus);
         gst_element_set_state(m_playbin, GST_STATE_NULL);
         gst_object_unref(m_playbin);
         m_playbin = nullptr;
@@ -222,11 +238,10 @@ void GstPlayer::setVolume(double percent)
 
 double GstPlayer::volume() const
 {
-    if (!m_playbin) return 0.0;
-    double linear = 1.0;
-    g_object_get(m_playbin, "volume", &linear, nullptr);
-    if (linear < 0.0) linear = 0.0;
-    return std::cbrt(linear) * 100.0;
+    // We own the volume now. Reading it back from playbin's "volume" property
+    // returned 1.0 (= 100%) after a track change on macOS, which made the
+    // slider jump to max.
+    return m_userVolumePercent;
 }
 
 void GstPlayer::setReplayGainFactor(double linearFactor)
@@ -239,9 +254,9 @@ void GstPlayer::setReplayGainFactor(double linearFactor)
 
 void GstPlayer::applyVolume()
 {
-    if (!m_playbin) return;
     double linear = std::pow(m_userVolumePercent / 100.0, 3.0);
-    g_object_set(m_playbin, "volume", linear, nullptr);
+    if (m_userVolume)     g_object_set(m_userVolume,     "volume", linear, nullptr);
+    if (m_userVolumeSpec) g_object_set(m_userVolumeSpec, "volume", linear, nullptr);
 }
 
 bool GstPlayer::isPlaying() const
@@ -294,6 +309,12 @@ void GstPlayer::aboutToFinish(GstElement *playbin, gpointer data)
 // Called from the GStreamer bus watch (main thread via g_main_loop, or
 // Qt's GLib integration). We use QTimer::singleShot to safely bounce
 // any UI updates back to the Qt main thread.
+GstBusSyncReply GstPlayer::busSyncHandler(GstBus *bus, GstMessage *msg, gpointer data)
+{
+    busCallback(bus, msg, data);
+    return GST_BUS_DROP;   // we've handled it; the bus unrefs the message
+}
+
 gboolean GstPlayer::busCallback(GstBus *, GstMessage *msg, gpointer data)
 {
     GstPlayer *self = static_cast<GstPlayer*>(data);
