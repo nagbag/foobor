@@ -35,24 +35,33 @@ static const char *kRepo = "nagbag/foobor";
 // old app is put back and reopened, so a bad update never leaves you without one.
 static const char *kMacApplyScript = R"SH(#!/bin/sh
 PID="$1"; ZIP="$2"; APP="$3"
-WORK="$(mktemp -d /tmp/foobor-update.XXXXXX)"
+LOG="$HOME/Library/Logs/Foobor-update.log"
+mkdir -p "$HOME/Library/Logs"
+exec >>"$LOG" 2>&1
+echo "== $(date): $ZIP -> $APP"
+[ -n "$APP" ] && [ -d "$APP" ] || { echo "bad app path"; exit 1; }
+fail() {
+    echo "FAILED: $1"
+    /usr/bin/open "$APP"
+    /usr/bin/osascript -e 'display dialog "Foobor could not be updated. Details: ~/Library/Logs/Foobor-update.log" buttons {"OK"} default button 1' >/dev/null 2>&1
+    exit 1
+}
+WORK="$(mktemp -d /tmp/foobor-update.XXXXXX)" || fail "mktemp"
 i=0
 while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 150 ]; do sleep 0.2; i=$((i+1)); done
-if ! /usr/bin/ditto -x -k "$ZIP" "$WORK"; then /usr/bin/open "$APP"; exit 1; fi
+/usr/bin/ditto -x -k "$ZIP" "$WORK" || fail "unzip"
 NEW="$WORK/$(basename "$APP")"
-if [ ! -d "$NEW" ]; then /usr/bin/open "$APP"; exit 1; fi
+[ -d "$NEW" ] || fail "no app inside zip"
 /usr/bin/xattr -dr com.apple.quarantine "$NEW" 2>/dev/null
 OLD="$APP.old"
 rm -rf "$OLD"
-if mv "$APP" "$OLD" && mv "$NEW" "$APP"; then
-    rm -rf "$OLD"
-else
-    rm -rf "$APP"
-    [ -d "$OLD" ] && mv "$OLD" "$APP"
-    /usr/bin/open "$APP"
-    exit 1
+mv "$APP" "$OLD" || fail "cannot move the old app (permissions?)"
+if ! mv "$NEW" "$APP"; then
+    mv "$OLD" "$APP"
+    fail "cannot move the new app into place"
 fi
-rm -rf "$WORK" "$ZIP"
+rm -rf "$OLD" "$WORK" "$ZIP"
+echo "ok"
 /usr/bin/open "$APP"
 )SH";
 #endif
@@ -323,7 +332,13 @@ void Updater::onDownloadFinished()
     m_dlReply = nullptr;
     reply->deleteLater();
 
-    if (m_progress) { m_progress->close(); m_progress->deleteLater(); m_progress = nullptr; }
+    if (m_progress) {
+        // close() would emit canceled() and make us treat a finished download as cancelled.
+        m_progress->disconnect();
+        m_progress->hide();
+        m_progress->deleteLater();
+        m_progress = nullptr;
+    }
 
     const QString path = m_dlFile.fileName();
     m_dlFile.write(reply->readAll());          // anything left in the buffer
