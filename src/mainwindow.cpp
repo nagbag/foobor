@@ -759,6 +759,15 @@ void MainWindow::setupMenuBar()
         s.setValue("spectrum/animationsEnabled", on);
         applyPerformanceSettings();
     });
+
+    // ── Help / updates ──────────────────────────────────────────────────────
+    m_updater = new Updater(this);
+    QMenu *helpMenu = menuBar()->addMenu("&Help");
+    QAction *updateAct = helpMenu->addAction("Check for Updates…");
+    updateAct->setMenuRole(QAction::ApplicationSpecificRole);   // macOS: app menu
+    connect(updateAct, &QAction::triggered, this, [this]{ m_updater->checkForUpdates(true); });
+    // Quiet background check shortly after startup (at most every 12h; only speaks up if there is an update).
+    QTimer::singleShot(5000, this, [this]{ m_updater->checkForUpdates(false); });
 }
 
 // ---------------------------------------------------------------------------

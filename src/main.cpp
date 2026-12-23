@@ -2,6 +2,7 @@
 #include <QSurfaceFormat>
 #include <gst/gst.h>
 #include "mainwindow.h"
+#include "updater.h"
 
 int main(int argc, char *argv[])
 {
@@ -23,6 +24,7 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName("MusicPlayer");
     QCoreApplication::setApplicationName("musicplayer");
+    QCoreApplication::setApplicationVersion(Updater::currentVersion());
 
     QIcon appIcon;
     appIcon.addFile(":/icons/logo-128.png");

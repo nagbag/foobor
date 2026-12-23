@@ -65,7 +65,7 @@ add_executable(musicplayer MACOSX_BUNDLE
     src/tagEditorDialog.cpp src/tagEditorDialog.h
     src/tagValueEditDialog.cpp src/tagValueEditDialog.h
     src/lastfmscrobbler.cpp src/lastfmscrobbler.h
-    src/lastfmscrobbler.cpp src/lastfmscrobbler.h
+    src/updater.cpp src/updater.h
 )
 
 target_include_directories(musicplayer PRIVATE
@@ -94,6 +94,9 @@ target_link_libraries(musicplayer PRIVATE
     PkgConfig::GST_APP
     PkgConfig::GST_AUD
 )
+
+# Version shown by the updater and compared against GitHub release tags (v<version>).
+target_compile_definitions(musicplayer PRIVATE FOOBOR_VERSION="${PROJECT_VERSION}")
 
 if(FOOBOR_X11)
     target_compile_definitions(musicplayer PRIVATE HAVE_X11)

@@ -19,6 +19,7 @@
 #include "artistinfowidget.h"
 #include "globalshortcutmanager.h"
 #include "lastfmscrobbler.h"
+#include "updater.h"
 
 #include <QMainWindow>
 #include <QListWidget>
@@ -101,6 +102,7 @@ private:
     CoverLoader *m_coverLoader  = nullptr;
 
     LastfmScrobbler *m_lastfm = nullptr;
+    Updater         *m_updater = nullptr;
 
     QThread       *m_lyricsThread   = nullptr;
     LyricsLoader  *m_lyricsLoader   = nullptr;
