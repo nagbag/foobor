@@ -5,3 +5,11 @@ build-mac/
 dist/
 dmg-stage/
 *.dmg
+build/
+build-*/
+*.user
+dist/
+dmg-stage/
+*.zip
+*.dmg
+.DS_Store
